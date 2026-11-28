@@ -4,7 +4,7 @@ import { login } from "../services/auth.service.js";
 import { loginSchema } from "../validators/auth.validator.js";
 import { revokeSession } from "../services/sessions.service.js";
 
-const SESSION_COOKIE_NAME = "fieldops_session";
+import { SESSION_COOKIE_NAME, sessionCookieOptions } from "./admin.controller.js";
 
 export async function loginController(
   req: Request,
@@ -36,13 +36,8 @@ export async function loginController(
     }
 
     // 3. Set the raw session token as an HttpOnly cookie.
-    const isProduction = process.env.NODE_ENV === "production";
-
     res.cookie(SESSION_COOKIE_NAME, result.token, {
-      httpOnly: true,
-      secure: isProduction,
-      sameSite: "lax",
-      path: "/",
+      ...sessionCookieOptions(),
       expires: result.session.expiresAt,
     });
 
@@ -71,7 +66,7 @@ export async function logoutController(
   next: NextFunction
 ): Promise<void> {
   try {
-    const token = req.cookies?.fieldops_session;
+    const token = req.cookies?.[SESSION_COOKIE_NAME];
 
     // Revoke the database session if a cookie exists.
     if (token) {
@@ -79,14 +74,7 @@ export async function logoutController(
     }
 
     // Clear the browser cookie.
-    const isProduction = process.env.NODE_ENV === "production";
-
-    res.clearCookie("fieldops_session", {
-      httpOnly: true,
-      secure: isProduction,
-      sameSite: "lax",
-      path: "/",
-    });
+    res.clearCookie(SESSION_COOKIE_NAME, sessionCookieOptions());
 
     res.status(200).json({
       success: true,

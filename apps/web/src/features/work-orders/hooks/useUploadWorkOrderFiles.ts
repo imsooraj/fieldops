@@ -1,5 +1,5 @@
 
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 
 import {
   uploadWorkOrderFiles,
@@ -11,7 +11,10 @@ type UploadFilesPayload = {
 }
 
 export function useUploadWorkOrderFiles() {
+  const queryClient = useQueryClient()
+
   return useMutation({
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['attachments'] }),
     mutationFn: ({
       workOrderId,
       files,

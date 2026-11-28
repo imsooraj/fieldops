@@ -4,7 +4,17 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "npm run test --workspaces --if-present",
+    "dev:api": "npm run dev -w @fieldops/api",
+    "dev:worker": "npm run worker -w @fieldops/api",
+    "dev:web": "npm run dev -w web",
+    "db:migrate": "prisma migrate deploy --config prisma7.config.ts",
+    "db:generate": "prisma generate --config prisma7.config.ts",
+    "db:seed": "npm run seed -w @fieldops/api",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present",
+    "test:e2e": "playwright test"
   },
   "keywords": [],
   "author": "",
@@ -16,8 +26,10 @@
     "packages/*"
   ],
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "dotenv": "^18.0.10",
-    "prisma": "^7.10.1"
+    "prisma": "^7.10.1",
+    "tsx": "^4.23.15"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",

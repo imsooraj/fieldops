@@ -3,7 +3,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 import { ApiError } from "../../../lib/api-client";
 import { login } from "../api/auth-api";
@@ -134,6 +134,7 @@ function LoginPage() {
             <div className="login-field">
               <div className="login-password-label">
                 <label htmlFor="password">Password</label>
+                <Link to="/reset-password">Forgot password?</Link>
               </div>
 
               <div className="login-password-wrapper">

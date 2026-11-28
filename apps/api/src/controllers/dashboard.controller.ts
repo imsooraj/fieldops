@@ -1,31 +1,33 @@
-import type { Request, Response, NextFunction } from "express";
+import { z } from "zod";
 
-import { getDashboardSummary } from "../services/dashboard.service.js";
+import { getAnalytics, getDashboardSummary } from "../services/dashboard.service.js";
+import { getRoutePlan, getSchedule } from "../services/schedule.service.js";
+import { handle } from "../utils/handler.js";
+import { getAuth, ok } from "../utils/http.js";
 
-export async function getDashboardSummaryController(
-  _req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
-  try {
-    const organizationId = res.locals.auth?.organizationId;
+const rangeSchema = z
+  .object({
+    from: z.coerce.date(),
+    to: z.coerce.date(),
+    technicianId: z.string().uuid().optional(),
+  })
+  .refine((data) => data.to > data.from, { message: "End must be after start", path: ["to"] });
 
-    if (!organizationId) {
-      res.status(401).json({
-        success: false,
-        message: "Authentication required",
-      });
-      return;
-    }
+export const getDashboardSummaryController = handle(async (_req, res) => {
+  ok(res, await getDashboardSummary(getAuth(res)), "Dashboard summary fetched successfully");
+});
 
-    const summary = await getDashboardSummary(organizationId);
+export const getAnalyticsController = handle(async (req, res) => {
+  const { days } = z
+    .object({ days: z.coerce.number().int().min(7).max(365).default(90) })
+    .parse(req.query);
+  ok(res, await getAnalytics(getAuth(res).organizationId, days));
+});
 
-    res.status(200).json({
-      success: true,
-      message: "Dashboard summary fetched successfully",
-      data: summary,
-    });
-  } catch (error) {
-    next(error);
-  }
-}
+export const getScheduleController = handle(async (req, res) => {
+  ok(res, await getSchedule(getAuth(res), rangeSchema.parse(req.query)));
+});
+
+export const getRoutePlanController = handle(async (req, res) => {
+  ok(res, await getRoutePlan(getAuth(res), rangeSchema.parse(req.query)));
+});

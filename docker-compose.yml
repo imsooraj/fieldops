@@ -21,5 +21,80 @@ services:
       timeout: 5s
       retries: 5
 
+  # Everything below runs only with: docker compose --profile app up --build
+  migrate:
+    profiles: [app]
+    build: &api-build
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: build
+    command: npm run db:migrate
+    environment: &database
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    profiles: [app]
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    environment: &api-environment
+      <<: *database
+      WEB_ORIGIN: ${APP_ORIGIN:-http://localhost:8080}
+      TRUST_PROXY: "1"
+      # Plain-HTTP localhost only. Remove when served over HTTPS.
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    volumes:
+      - fieldops_uploads:/app/apps/api/uploads
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    profiles: [app]
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    command: node dist/worker.js
+    healthcheck:
+      disable: true
+    environment: *api-environment
+    volumes:
+      - fieldops_uploads:/app/apps/api/uploads
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    profiles: [app]
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
+
+  # Optional S3-compatible storage: docker compose --profile s3 up minio
+  minio:
+    profiles: [s3]
+    image: minio/minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:?set S3_SECRET_KEY}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - fieldops_minio_data:/data
+
 volumes:
   fieldops_postgres_data:
+  fieldops_uploads:
+  fieldops_minio_data:

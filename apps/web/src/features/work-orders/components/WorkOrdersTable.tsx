@@ -1,57 +1,52 @@
+import { Link } from "react-router-dom";
 
-import type { WorkOrderDTO } from '../types/work-order'
+import { Badge, DataTable } from "../../../components/ui/Page";
+import { formatDateTime } from "../../../lib/format";
+import type { WorkOrderDTO } from "../types/work-order";
 
 type WorkOrdersTableProps = {
-  workOrders: WorkOrderDTO[]
-}
+  workOrders: WorkOrderDTO[];
+  empty?: string;
+};
 
-function WorkOrdersTable({
-  workOrders,
-}: WorkOrdersTableProps) {
-  if (workOrders.length === 0) {
-    return (
-      <div>
-        <h3>No work orders found</h3>
-        <p>Try changing your search or filters.</p>
-      </div>
-    )
-  }
-
+function WorkOrdersTable({ workOrders, empty = "No work orders found." }: WorkOrdersTableProps) {
   return (
-    <div style={{ overflowX: 'auto' }}>
-      <table
-        style={{
-          width: '100%',
-          borderCollapse: 'collapse',
-        }}
-      >
-        <thead>
-          <tr>
-            <th align="left">Work Order ID</th>
-            <th align="left">Title</th>
-            <th align="left">Status</th>
-            <th align="left">Priority</th>
-          </tr>
-        </thead>
-
-        <tbody>
-          {workOrders.map((workOrder) => (
-            <tr key={workOrder.id}>
-              <td>{workOrder.id}</td>
-
-              <td>{workOrder.title}</td>
-
-              <td>
-                {workOrder.status.replaceAll('_', ' ')}
-              </td>
-
-              <td>{workOrder.priority}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  )
+    <DataTable
+      caption="Work orders"
+      rows={workOrders}
+      empty={empty}
+      columns={[
+        {
+          header: "Work order",
+          cell: (w) => (
+            <span>
+              <Link className="ui-link" to={`/app/work-orders/${w.id}`}>
+                {w.title}
+              </Link>
+              <small>#{w.id.slice(0, 8)}</small>
+            </span>
+          ),
+        },
+        {
+          header: "Site / Customer",
+          cell: (w) => (
+            <span>
+              {w.site?.name ?? "—"}
+              <small>{w.site?.customer?.name}</small>
+            </span>
+          ),
+        },
+        {
+          header: "Technician",
+          cell: (w) =>
+            w.assignments?.find((a) => !a.unassignedAt)?.technician?.name ?? "Unassigned",
+        },
+        { header: "Status", cell: (w) => <Badge value={w.status} /> },
+        { header: "Priority", cell: (w) => <Badge value={w.priority} /> },
+        { header: "Scheduled", cell: (w) => formatDateTime(w.scheduledStart) },
+      ]}
+    />
+  );
 }
 
-export default WorkOrdersTable
+export default WorkOrdersTable;

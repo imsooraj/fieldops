@@ -7,6 +7,7 @@ import type {
 
 import { createInvitationSchema } from "../validators/invitations.validator.js";
 import { createInvitation } from "../services/invitations.service.js";
+import { exposeOneTimeLinks, webUrl } from "../services/accounts.service.js";
 
 export async function createInvitationController(
   req: Request,
@@ -50,12 +51,13 @@ export async function createInvitationController(
     const result = await createInvitation({
       email: validation.data.email,
       role: validation.data.role,
+      customerId: validation.data.customerId,
       organizationId: auth.organizationId,
       invitedById: auth.userId,
     });
 
     // 5. Return invitation metadata.
-    // Never expose the raw token in the API response.
+    // The accept link is included only when no email delivery is configured.
     res.status(201).json({
       success: true,
       message: "Invitation created successfully",
@@ -64,6 +66,9 @@ export async function createInvitationController(
         email: result.invitation.email,
         role: result.invitation.role,
         expiresAt: result.invitation.expiresAt,
+        acceptUrl: exposeOneTimeLinks()
+          ? webUrl(`/accept-invitation?token=${result.token}`)
+          : null,
       },
     });
   } catch (error) {

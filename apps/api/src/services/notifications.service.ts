@@ -123,7 +123,7 @@ export async function markNotificationAsRead(
   try {
     const { notificationId, userId } = input;
 
-    const result = await prisma.notification.updateMany({
+    await prisma.notification.updateMany({
       where: {
         id: notificationId,
         userId,

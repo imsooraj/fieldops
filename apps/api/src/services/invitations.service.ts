@@ -10,6 +10,7 @@ interface CreateInvitationInput {
   organizationId: string;
   invitedById: string;
   role: string;
+  customerId?: string;
 }
 
 export async function createInvitation(
@@ -31,6 +32,14 @@ export async function createInvitation(
     const expiresAt = new Date(
       now.getTime() + 48 * 60 * 60 * 1000
     );
+
+    if (input.customerId) {
+      const customer = await prisma.customer.findFirst({
+        where: { id: input.customerId, organizationId: input.organizationId },
+      });
+
+      if (!customer) throw new Error("Customer not found");
+    }
 
     const invitation = await prisma.$transaction(async (tx) => {
       // Revoke previous pending invitations for this email
@@ -57,6 +66,7 @@ export async function createInvitation(
           organizationId: input.organizationId,
           invitedById: input.invitedById,
           role: input.role,
+          customerId: input.customerId ?? null,
           tokenHash,
           expiresAt,
         },

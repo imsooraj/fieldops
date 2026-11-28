@@ -1,6 +1,7 @@
 
 import type { Request, Response, NextFunction } from "express";
 import type { Prisma } from "../generated/prisma/client.js";
+import { z } from "zod";
 
 import { AppError } from "../errors/app-error.js";
 import { executeIdempotent } from "../services/idempotency.service.js";
@@ -10,6 +11,37 @@ import {
   getServiceReports,
   getServiceReportById,
 } from "../services/service-reports.service.js";
+
+function getUuidParam(
+  value: string | string[] | undefined,
+  name: string
+): string {
+  try {
+    const param = Array.isArray(value) ? value[0] : value;
+
+    const validation = z.string().uuid().safeParse(param);
+
+    if (!validation.success) {
+      throw new AppError(
+        `Invalid ${name}`,
+        400,
+        "INVALID_ROUTE_PARAM"
+      );
+    }
+
+    return validation.data;
+  } catch (error) {
+    if (error instanceof AppError) {
+      throw error;
+    }
+
+    throw new AppError(
+      `Invalid ${name}`,
+      400,
+      "INVALID_ROUTE_PARAM"
+    );
+  }
+}
 
 export async function createServiceReportController(
   req: Request,
@@ -29,8 +61,10 @@ export async function createServiceReportController(
     }
 
     // 2. Validate work-order ID.
-    const workOrderId = req.params.workOrderId;
-
+const workOrderId = getUuidParam(
+  req.params.workOrderId,
+  "workOrderId"
+);
     if (
       typeof workOrderId !== "string" ||
       !workOrderId.trim()
@@ -61,11 +95,7 @@ export async function createServiceReportController(
     const validation = createServiceReportSchema.safeParse(req.body);
 
     if (!validation.success) {
-      throw new AppError(
-        "Invalid service report data",
-        400,
-        "INVALID_SERVICE_REPORT"
-      );
+      throw validation.error;
     }
 
     // 5. Execute the operation with idempotency protection.
@@ -75,10 +105,7 @@ export async function createServiceReportController(
       userId: auth.userId,
       method: req.method,
       endpoint: `/api/v1/work-orders/${workOrderId}/reports`,
-      payload: {
-        workOrderId,
-        notes: validation.data.notes,
-      },
+      payload: { workOrderId, ...validation.data },
 
       operation: async (tx) => {
         const serviceReport = await createServiceReport(tx, {
@@ -86,7 +113,7 @@ export async function createServiceReportController(
           organizationId: auth.organizationId,
           technicianId: auth.userId,
           role: auth.role,
-          notes: validation.data.notes,
+          report: validation.data,
         });
 
         // Convert Prisma dates and objects into JSON-safe data.
@@ -134,7 +161,10 @@ export async function getServiceReportsController(
       );
     }
 
-    const workOrderId = req.params.workOrderId;
+const workOrderId = getUuidParam(
+  req.params.workOrderId,
+  "workOrderId"
+);
 
     if (typeof workOrderId !== "string" || !workOrderId.trim()) {
       throw new AppError(
@@ -177,8 +207,15 @@ export async function getServiceReportByIdController(
       );
     }
 
-    const { workOrderId, reportId } = req.params;
+const workOrderId = getUuidParam(
+  req.params.workOrderId,
+  "workOrderId"
+);
 
+const reportId = getUuidParam(
+  req.params.reportId,
+  "reportId"
+);
     if (
       typeof workOrderId !== "string" ||
       !workOrderId.trim() ||

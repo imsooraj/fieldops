@@ -8,11 +8,14 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 function Button({
   children,
   variant = 'primary',
+  className = '',
+  type = 'button',
   ...props
 }: ButtonProps) {
   return (
     <button
-      className={`button button-${variant}`}
+      type={type}
+      className={`button button-${variant} ${className}`}
       {...props}
     >
       {children}

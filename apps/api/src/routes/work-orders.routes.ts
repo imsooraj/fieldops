@@ -1,119 +1,127 @@
-
 import { Router } from "express";
 
 import { authenticate } from "../middleware/auth.middleware.js";
 import { authorizeRoles } from "../middleware/authorize-roles.middleware.js";
-import {
-  authorizeWorkOrderAssignment,
-} from "../middleware/authorize-work-order-assignment.middleware.js";
+import { authorizeWorkOrderAssignment } from "../middleware/authorize-work-order-assignment.middleware.js";
+import { uploadFiles } from "../middleware/upload.middleware.js";
+import { ALL_ROLES, OFFICE_ROLES, ROLES, STAFF_ROLES } from "../constants/roles.js";
+import { WorkOrderStatus } from "../generated/prisma/client.js";
 
-import { ROLES } from "../constants/roles.js";
-
+import * as workOrders from "../controllers/work-orders.controller.js";
+import * as reports from "../controllers/service-reports.controller.js";
+import * as reviews from "../controllers/reviews.controller.js";
+import * as attachments from "../controllers/attachments.controller.js";
+import * as extras from "../controllers/work-order-extras.controller.js";
 import {
-  getWorkOrderByIdController,
-  getWorkOrdersController 
-} from "../controllers/work-orders.controller.js";
-import { createServiceReportController } from "../controllers/service-reports.controller.js";
-import {
-  getServiceReportsController,
-  getServiceReportByIdController,
-} from "../controllers/service-reports.controller.js";
-import { createReviewController } from "../controllers/reviews.controller.js";
-import {
-  updateWorkOrderStatusController,
-} from "../controllers/work-orders.controller.js";
+  assignWorkOrderController,
+  updateWorkOrderAssignmentController,
+} from "../controllers/work-order-assignments.controller.js";
 
 const workOrdersRouter = Router();
 
-// All work-order endpoints require authentication.
+const anyone = authorizeRoles(...ALL_ROLES);
+const staff = authorizeRoles(...STAFF_ROLES);
+const office = authorizeRoles(...OFFICE_ROLES);
+const dispatch = authorizeRoles(ROLES.ADMIN, ROLES.DISPATCHER);
+const reviewer = authorizeRoles(ROLES.MANAGER, ROLES.ADMIN);
+const technician = authorizeRoles(ROLES.TECHNICIAN);
+
 workOrdersRouter.use(authenticate);
 
-workOrdersRouter.get(
-  "/",
-  authorizeRoles(ROLES.ADMIN, ROLES.DISPATCHER, ROLES.MANAGER),
-  getWorkOrdersController
-);
+// Record-level access is enforced by workOrderScope in the services.
+workOrdersRouter.get("/", anyone, workOrders.getWorkOrdersController);
+workOrdersRouter.post("/", dispatch, workOrders.createWorkOrderController);
 
-// GET /api/v1/work-orders/test-error
-workOrdersRouter.get("/test-error", (_req, _res, next) => {
-  try {
-    const error = new Error("Demonstration error") as Error & {
-      status: number;
-    };
-
-    error.status = 400;
-    next(error);
-  } catch (error) {
-    next(error);
-  }
-});
-
-// Technician-specific work-order access.
-// Requires an active assignment.
 workOrdersRouter.get(
   "/technician/:workOrderId",
-  authorizeRoles(ROLES.TECHNICIAN),
+  technician,
   authorizeWorkOrderAssignment,
-  getWorkOrderByIdController
+  workOrders.getWorkOrderByIdController
 );
 
-workOrdersRouter.post(
-  "/:workOrderId/reviews",
-  authorizeRoles(ROLES.MANAGER, ROLES.ADMIN),
-  createReviewController
-);
+workOrdersRouter.get("/:workOrderId", anyone, workOrders.getWorkOrderByIdController);
+workOrdersRouter.patch("/:workOrderId", dispatch, workOrders.updateWorkOrderController);
 
+// Lifecycle. Role and state rules are enforced by the workflow service.
+workOrdersRouter.patch("/:workOrderId/status", staff, workOrders.updateWorkOrderStatusController);
+
+const actions: Record<string, WorkOrderStatus> = {
+  publish: WorkOrderStatus.CREATED,
+  accept: WorkOrderStatus.ACCEPTED,
+  start: WorkOrderStatus.IN_PROGRESS,
+  resume: WorkOrderStatus.IN_PROGRESS,
+  pause: WorkOrderStatus.ON_HOLD,
+  complete: WorkOrderStatus.COMPLETED,
+  cancel: WorkOrderStatus.CANCELLED,
+  reopen: WorkOrderStatus.REOPENED,
+};
+
+for (const [action, status] of Object.entries(actions)) {
+  workOrdersRouter.post(
+    `/:workOrderId/${action}`,
+    staff,
+    workOrders.workOrderActionController(status)
+  );
+}
+
+workOrdersRouter.post("/:workOrderId/close", reviewer, workOrders.closeWorkOrderController);
+
+workOrdersRouter.post("/:workOrderId/assignments", dispatch, assignWorkOrderController);
 workOrdersRouter.patch(
-  "/:workOrderId/status",
-  updateWorkOrderStatusController
+  "/:workOrderId/assignments/:assignmentId",
+  dispatch,
+  updateWorkOrderAssignmentController
 );
 
-// General work-order access.
-// Technicians cannot bypass assignment verification.
-workOrdersRouter.get(
-  "/:workOrderId",
-  authorizeRoles(
-    ROLES.ADMIN,
-    ROLES.DISPATCHER,
-    ROLES.MANAGER
-  ),
-  getWorkOrderByIdController
-);
-
-workOrdersRouter.post(
-  "/:workOrderId/reports",
-  authorizeRoles(ROLES.TECHNICIAN),
-  createServiceReportController
-);
-
-workOrdersRouter.get(
-  "/:workOrderId/reports",
-  getServiceReportsController
-);
-
+// Service reports (both URL forms) and reviews.
+for (const path of ["reports", "service-reports"]) {
+  workOrdersRouter.post(`/:workOrderId/${path}`, technician, reports.createServiceReportController);
+  workOrdersRouter.get(`/:workOrderId/${path}`, staff, reports.getServiceReportsController);
+}
 workOrdersRouter.get(
   "/:workOrderId/reports/:reportId",
-  getServiceReportByIdController
+  staff,
+  reports.getServiceReportByIdController
+);
+workOrdersRouter.get("/:workOrderId/report.pdf", anyone, extras.downloadReportPdfController);
+workOrdersRouter.post("/:workOrderId/reviews", reviewer, reviews.createReviewController);
+workOrdersRouter.get("/:workOrderId/reviews", staff, reviews.getReviewHistoryController);
+
+// Evidence.
+workOrdersRouter.get("/:workOrderId/attachments", staff, attachments.listAttachmentsController);
+workOrdersRouter.post(
+  "/:workOrderId/attachments",
+  staff,
+  uploadFiles,
+  attachments.uploadAttachmentsController
+);
+workOrdersRouter.get(
+  "/:workOrderId/attachments/:attachmentId/content",
+  staff,
+  attachments.downloadAttachmentController
+);
+workOrdersRouter.delete(
+  "/:workOrderId/attachments/:attachmentId",
+  authorizeRoles(ROLES.ADMIN, ROLES.TECHNICIAN, ROLES.DISPATCHER),
+  attachments.deleteAttachmentController
 );
 
-// POST /api/v1/work-orders
-// Existing placeholder implementation.
-workOrdersRouter.post("/", (req, res, next) => {
-  try {
-    const { title, description, priority } = req.body;
+// Parts.
+workOrdersRouter.get("/:workOrderId/material-usage", staff, extras.listMaterialUsageController);
+workOrdersRouter.post(
+  "/:workOrderId/material-usage",
+  authorizeRoles(ROLES.ADMIN, ROLES.MANAGER, ROLES.TECHNICIAN),
+  extras.recordMaterialUsageController
+);
 
-    res.status(201).json({
-      success: true,
-      message: "Work order creation request received",
-      data: {
-        title,
-        description,
-        priority,
-      },
-    });
-  } catch (error) {
-    next(error);
+// Blueprint alias for the audit history.
+workOrdersRouter.get(
+  "/:workOrderId/audit",
+  office,
+  (req, _res, next) => {
+    req.url = req.url.replace(/\/audit(?=$|\?)/, "/audit-history");
+    next("router");
   }
-});
+);
 
 export default workOrdersRouter;

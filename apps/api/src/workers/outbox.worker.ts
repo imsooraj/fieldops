@@ -1,6 +1,7 @@
 
 import { prisma } from "../config/database.js";
 import type { Prisma } from "../generated/prisma/client.js";
+import { createNotification } from "../services/notifications.service.js";
 
 const MAX_ATTEMPTS = 5;
 const BATCH_SIZE = 10;
@@ -10,6 +11,11 @@ interface NotificationEventPayload {
   userId: string;
   notificationType: string;
   notificationPayload: Prisma.InputJsonValue;
+}
+
+interface CreatedNotification {
+  id: string;
+  userId: string;
 }
 
 function isNotificationEventPayload(
@@ -64,6 +70,35 @@ async function recoverStaleEvents(): Promise<void> {
   }
 }
 
+async function publishNotificationEvent(
+  notification: CreatedNotification
+): Promise<void> {
+  try {
+    const eventPayload = JSON.stringify({
+      userId: notification.userId,
+      notificationId: notification.id,
+    });
+
+    await prisma.$queryRaw<{ result: number }[]>`
+  SELECT 1 AS result
+  FROM (
+    SELECT pg_notify('fieldops_events', ${eventPayload})
+  ) AS notification
+`;
+
+    console.log(
+      `Notification event published: ${notification.id}`
+    );
+  } catch (error) {
+    // The notification is already committed.
+    // Do not retry or mark the completed outbox event as failed.
+    console.error(
+      `Failed to publish notification event: ${notification.id}`,
+      error
+    );
+  }
+}
+
 async function processOutboxEvent(eventId: string): Promise<void> {
   try {
     // Claim the event. Only one worker can change PENDING to PROCESSING.
@@ -88,46 +123,53 @@ async function processOutboxEvent(eventId: string): Promise<void> {
       return;
     }
 
-    await prisma.$transaction(async (tx) => {
-      const event = await tx.outboxEvent.findUnique({
-        where: { id: eventId },
-      });
+    // Create notification and complete event atomically.
+    const createdNotification = await prisma.$transaction(
+      async (tx): Promise<CreatedNotification> => {
+        const event = await tx.outboxEvent.findUnique({
+          where: {
+            id: eventId,
+          },
+        });
 
-      if (!event || event.status !== "PROCESSING") {
-        throw new Error("Outbox event is no longer available");
-      }
+        if (!event || event.status !== "PROCESSING") {
+          throw new Error("Outbox event is no longer available");
+        }
 
-      if (event.eventType !== "WORK_ORDER_ASSIGNED") {
-        throw new Error(`Unsupported event type: ${event.eventType}`);
-      }
+        if (!isNotificationEventPayload(event.payload)) {
+          throw new Error("Invalid notification event payload");
+        }
 
-      if (!isNotificationEventPayload(event.payload)) {
-        throw new Error("Invalid notification event payload");
-      }
+        const payload =
+          event.payload as unknown as NotificationEventPayload;
 
-      const payload =
-        event.payload as unknown as NotificationEventPayload;
-
-      // Create the notification and complete the event
-      // in the same transaction.
-      await tx.notification.create({
-        data: {
+        const notification = await createNotification(tx, {
           userId: payload.userId,
           type: payload.notificationType,
           payload: payload.notificationPayload,
-        },
-      });
+        });
 
-      await tx.outboxEvent.update({
-        where: { id: event.id },
-        data: {
-          status: "COMPLETED",
-          processedAt: new Date(),
-          lockedAt: null,
-          lastError: null,
-        },
-      });
-    });
+        await tx.outboxEvent.update({
+          where: {
+            id: event.id,
+          },
+          data: {
+            status: "COMPLETED",
+            processedAt: new Date(),
+            lockedAt: null,
+            lastError: null,
+          },
+        });
+
+        return {
+          id: notification.id,
+          userId: notification.userId,
+        };
+      }
+    );
+
+    // Transaction has committed. Now notify the API process.
+    await publishNotificationEvent(createdNotification);
 
     console.log(`Outbox event processed: ${eventId}`);
   } catch (error) {
@@ -135,8 +177,12 @@ async function processOutboxEvent(eventId: string): Promise<void> {
 
     try {
       const event = await prisma.outboxEvent.findUnique({
-        where: { id: eventId },
-        select: { attempts: true },
+        where: {
+          id: eventId,
+        },
+        select: {
+          attempts: true,
+        },
       });
 
       if (!event) {
@@ -167,7 +213,10 @@ async function processOutboxEvent(eventId: string): Promise<void> {
         },
       });
     } catch (retryError) {
-      console.error("Failed to schedule outbox retry:", retryError);
+      console.error(
+        "Failed to schedule outbox retry:",
+        retryError
+      );
     }
   }
 }

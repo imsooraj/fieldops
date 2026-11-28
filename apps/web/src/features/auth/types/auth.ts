@@ -2,7 +2,8 @@ export type UserRole =
   | "ADMIN"
   | "MANAGER"
   | "DISPATCHER"
-  | "TECHNICIAN";
+  | "TECHNICIAN"
+  | "CUSTOMER";
 
 export interface UserDTO {
   id: string;

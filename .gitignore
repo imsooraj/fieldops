@@ -9,6 +9,14 @@ node_modules/
 # Build outputs
 dist/
 build/
+coverage/
+*.tsbuildinfo
+
+# Generated Prisma client (recreate with: npm run db:generate)
+generated/
+
+# Archives
+*.zip
 
 # Logs
 *.log
@@ -20,3 +28,15 @@ Thumbs.db
 # IDE
 .vscode/*
 !.vscode/extensions.json
+# Uploaded files
+uploads/
+
+# Test output
+test-results/
+playwright-report/
+blob-report/
+
+# Local database dumps contain password hashes and sessions
+fieldops-*.sql
+
+docs/demo/

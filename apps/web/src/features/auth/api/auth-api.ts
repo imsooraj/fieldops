@@ -1,4 +1,5 @@
 import { apiRequest } from "../../../lib/api-client";
+import { clearOfflineData, withSnapshot } from "../../../lib/offline/db";
 
 import type {
   CurrentUserResponse,
@@ -46,8 +47,9 @@ export async function login(payload: LoginDTO): Promise<UserDTO> {
 
 export async function getCurrentUser(): Promise<UserDTO> {
   try {
-    const response = await apiRequest<CurrentUserResponse>(
-      "/api/v1/auth/me"
+    // Falls back to the saved profile so the app can open without a network.
+    const response = await withSnapshot("current-user", () =>
+      apiRequest<CurrentUserResponse>("/api/v1/auth/me")
     );
 
     const { user, membership } = response.data;
@@ -73,6 +75,8 @@ export async function logout(): Promise<void> {
     });
 
     sessionStorage.removeItem("fieldops_organization_id");
+    // Nothing from this account may remain on a shared device.
+    await clearOfflineData();
   } catch (error) {
     console.error("Logout failed:", error);
     throw error;

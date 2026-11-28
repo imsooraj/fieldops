@@ -394,3 +394,114 @@
     font-size: 11px;
   }
 }
+.sidebar-nav {
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.topbar-user {
+  text-decoration: none;
+}
+
+.notification-link {
+  position: relative;
+  display: flex;
+  width: 22px;
+  height: 22px;
+  color: #475569;
+}
+
+.notification-link svg {
+  width: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+}
+
+.notification-link span {
+  position: absolute;
+  top: -6px;
+  right: -8px;
+  min-width: 17px;
+  padding: 1px 4px;
+  border-radius: 999px;
+  background: #b42318;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.global-search {
+  position: relative;
+}
+
+.global-search input {
+  width: 220px;
+  padding: 7px 11px;
+  border: 1px solid #e3e7ed;
+  border-radius: 7px;
+  font-size: 12px;
+}
+
+.global-search-results {
+  position: absolute;
+  right: 0;
+  z-index: 40;
+  width: 300px;
+  max-height: 60vh;
+  overflow-y: auto;
+  margin: 6px 0 0;
+  padding: 6px;
+  list-style: none;
+  background: #fff;
+  border: 1px solid #e3e7ed;
+  border-radius: 9px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 12%);
+  font-size: 12px;
+}
+
+.global-search-results li a {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 6px;
+  text-decoration: none;
+}
+
+.global-search-results li a:hover {
+  background: #f5f7fa;
+}
+
+@media (max-width: 1024px) {
+  .global-search {
+    display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .topbar-breadcrumb > span:not(:last-child) {
+    display: none;
+  }
+}
+
+/* The menu has many entries: keep it compact and let it scroll. */
+.sidebar-brand {
+  margin-bottom: 24px;
+}
+
+.sidebar-nav-link {
+  min-height: 36px;
+  flex-shrink: 0;
+}
+
+.sidebar-bottom {
+  padding-top: 10px;
+}
+
+@media (max-height: 860px) {
+  .sidebar-help {
+    display: none;
+  }
+}

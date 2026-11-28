@@ -66,6 +66,7 @@ export async function getCurrentUserController(
           organizationId: membership.organizationId,
           organizationName: membership.organization.name,
           role: membership.role,
+          customerId: membership.customerId,
         },
       },
     });

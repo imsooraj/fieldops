@@ -8,19 +8,40 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
-    "worker": "tsx src/worker.ts"
+    "worker": "tsx src/worker.ts",
+    "seed": "tsx src/scripts/seed-demo.ts",
+    "test": "vitest run",
+    "start:e2e": "tsx src/server.ts",
+    "lint": "oxlint src tests",
+    "bootstrap-admin": "tsx src/scripts/bootstrap-admin.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1179.0",
+    "@aws-sdk/s3-request-presigner": "^3.1179.0",
     "argon2": "^0.45.2",
     "cookie-parser": "^1.4.7",
     "express": "^5.3.0",
-    "zod": "^4.6.7"
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.3.0",
+    "multer": "^2.5.0",
+    "pdfkit": "^0.21.0",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7",
+    "dotenv": "^18.0.10",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1"
   },
   "devDependencies": {
     "@types/cookie-parser": "^1.4.10",
     "@types/express": "^5.0.0",
+    "@types/multer": "^2.3.0",
     "@types/node": "^24.0.0",
+    "@types/pdfkit": "^0.17.7",
+    "@types/pg": "^8.23.1",
+    "@types/supertest": "^7.2.1",
+    "supertest": "^7.3.2",
     "tsx": "^4.20.0",
-    "typescript": "^5.9.0"
+    "typescript": "^5.9.0",
+    "vitest": "^5.1.2"
   }
 }

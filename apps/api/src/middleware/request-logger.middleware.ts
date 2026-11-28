@@ -1,39 +1,31 @@
+import { randomUUID } from "node:crypto";
+import type { Request, Response, NextFunction } from "express";
 
-import type {
-  Request,
-  Response,
-  NextFunction,
-} from 'express'
+// One structured log line per request. Query strings are omitted on purpose
+// because they can contain search terms or tokens.
+function requestLogger(req: Request, res: Response, next: NextFunction): void {
+  const startTime = Date.now();
+  const requestId = randomUUID();
 
-function requestLogger(
-  req: Request,
-  res: Response,
-  next: NextFunction,
-): void {
-  try {
-    const startTime = Date.now()
+  res.locals.requestId = requestId;
+  res.setHeader("X-Request-ID", requestId);
+
+  res.on("finish", () => {
+    if (process.env.NODE_ENV === "test") return;
 
     console.log(
-      `[REQUEST] ${req.method} ${req.originalUrl}`,
-    )
+      JSON.stringify({
+        level: res.statusCode >= 500 ? "error" : "info",
+        requestId,
+        method: req.method,
+        path: req.originalUrl.split("?")[0],
+        status: res.statusCode,
+        durationMs: Date.now() - startTime,
+      })
+    );
+  });
 
-    res.on('finish', () => {
-      try {
-        const duration = Date.now() - startTime
-
-        console.log(
-          `[RESPONSE] ${req.method} ${req.originalUrl} - ${res.statusCode} - ${duration}ms`,
-        )
-      } catch (error) {
-        console.error('Request logging failed:', error)
-      }
-    })
-
-    next()
-  } catch (error) {
-    console.error('Request logger middleware failed:', error)
-    next(error)
-  }
+  next();
 }
 
-export default requestLogger
+export default requestLogger;

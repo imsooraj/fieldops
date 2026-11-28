@@ -1,56 +1,37 @@
-
-import { apiRequest } from '../../../lib/api-client'
+import { api, apiRequest, withQuery } from "../../../lib/api-client";
+import { withSnapshot } from "../../../lib/offline/db";
 
 import type {
   CreateWorkOrderDTO,
+  WorkOrderDetailDTO,
   WorkOrderDTO,
   WorkOrderFilters,
   WorkOrdersResponse,
-} from '../types/work-order'
+} from "../types/work-order";
 
-export async function getWorkOrders(
-  filters: WorkOrderFilters,
-): Promise<WorkOrdersResponse> {
-  try {
-    const params = new URLSearchParams()
+export function getWorkOrders(filters: WorkOrderFilters): Promise<WorkOrdersResponse> {
+  const path = withQuery("/api/v1/work-orders", {
+    page: filters.page,
+    limit: filters.limit,
+    search: filters.search.trim(),
+    status: filters.status,
+    priority: filters.priority,
+    overdue: filters.overdue ? "true" : undefined,
+  });
 
-    params.set('page', String(filters.page))
-    params.set('limit', String(filters.limit))
-
-    if (filters.search.trim()) {
-      params.set('search', filters.search.trim())
-    }
-
-    if (filters.status) {
-      params.set('status', filters.status)
-    }
-
-    if (filters.priority) {
-      params.set('priority', filters.priority)
-    }
-
-    return await apiRequest<WorkOrdersResponse>(
-      `/api/v1/work-orders?${params.toString()}`,
-    )
-  } catch (error) {
-    console.error('Failed to fetch work orders:', error)
-    throw error
-  }
+  // The last list seen stays readable offline.
+  return withSnapshot(path, () => apiRequest<WorkOrdersResponse>(path));
 }
 
-export async function createWorkOrder(
-  payload: CreateWorkOrderDTO,
-): Promise<WorkOrderDTO> {
-  try {
-    return await apiRequest<WorkOrderDTO>(
-      '/api/v1/work-orders',
-      {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      },
-    )
-  } catch (error) {
-    console.error('Failed to create work order:', error)
-    throw error
-  }
-}
+export const getWorkOrderById = (workOrderId: string) =>
+  withSnapshot(`work-order:${workOrderId}`, () =>
+    api.get<WorkOrderDetailDTO>(`/work-orders/${encodeURIComponent(workOrderId)}`)
+  );
+
+export const createWorkOrder = (payload: CreateWorkOrderDTO) =>
+  api.post<WorkOrderDTO>("/work-orders", payload);
+
+export const updateWorkOrder = (
+  workOrderId: string,
+  payload: Partial<CreateWorkOrderDTO> & { version: number }
+) => api.patch<WorkOrderDetailDTO>(`/work-orders/${workOrderId}`, payload);

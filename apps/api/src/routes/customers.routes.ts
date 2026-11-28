@@ -1,31 +1,59 @@
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 
-import {
-  getCustomersController,
-  createCustomerController,
-} from "../controllers/customers.controller.js";
-
+import * as controller from "../controllers/customers.controller.js";
 import { authenticate } from "../middleware/auth.middleware.js";
 import { authorizeRoles } from "../middleware/authorize-roles.middleware.js";
-import { ROLES } from "../constants/roles.js";
+import { OFFICE_ROLES, ROLES } from "../constants/roles.js";
 
-const router = Router();
+const read = authorizeRoles(...OFFICE_ROLES);
+const write = authorizeRoles(ROLES.ADMIN, ROLES.DISPATCHER);
 
-// Every customer endpoint requires authentication.
-router.use(authenticate);
+function resource(
+  list: RequestHandler,
+  get: RequestHandler,
+  create: RequestHandler,
+  update: RequestHandler,
+  idParam: string
+) {
+  const router = Router();
 
-// Only these roles can view the customer list.
-router.get(
-  "/",
-  authorizeRoles(ROLES.ADMIN, ROLES.DISPATCHER, ROLES.MANAGER),
-  getCustomersController
+  router.use(authenticate);
+  router.get("/", read, list);
+  router.post("/", write, create);
+  router.get(`/:${idParam}`, read, get);
+  router.patch(`/:${idParam}`, write, update);
+
+  return router;
+}
+
+const customersRouter = resource(
+  controller.getCustomersController,
+  controller.getCustomerController,
+  controller.createCustomerController,
+  controller.updateCustomerController,
+  "customerId"
+);
+customersRouter.post("/:customerId/contacts", write, controller.addContactController);
+customersRouter.delete(
+  "/:customerId/contacts/:contactId",
+  write,
+  controller.removeContactController
 );
 
-// Only Admin and Dispatcher can create customers.
-router.post(
-  "/",
-  authorizeRoles(ROLES.ADMIN, ROLES.DISPATCHER),
-  createCustomerController
+export const sitesRouter = resource(
+  controller.getSitesController,
+  controller.getSiteController,
+  controller.createSiteController,
+  controller.updateSiteController,
+  "siteId"
 );
 
-export default router;
+export const assetsRouter = resource(
+  controller.getAssetsController,
+  controller.getAssetController,
+  controller.createAssetController,
+  controller.updateAssetController,
+  "assetId"
+);
+
+export default customersRouter;

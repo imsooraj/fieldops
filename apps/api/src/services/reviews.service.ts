@@ -7,6 +7,10 @@ import {
 import { prisma } from "../config/database.js";
 import { AppError } from "../errors/app-error.js";
 
+import { createAuditLog } from "./audit-logs.service.js";
+import { broadcastWorkOrderChange, notifyUsers } from "./notify.service.js";
+import { paginationMeta } from "../utils/http.js";
+
 import { canTransitionWorkOrderStatus } from "../utils/work-order-workflow.js";
 import { canRolePerformWorkOrderTransition } from "../utils/work-order-authorization.js";
 
@@ -35,6 +39,7 @@ export async function createReview(input: CreateReviewInput) {
         select: {
           id: true,
           status: true,
+          title: true,
         },
       });
 
@@ -57,6 +62,7 @@ export async function createReview(input: CreateReviewInput) {
         select: {
           id: true,
           version: true,
+          technicianId: true,
         },
       });
 
@@ -153,6 +159,37 @@ export async function createReview(input: CreateReviewInput) {
         },
       });
 
+      await createAuditLog(tx, {
+  organizationId: input.organizationId,
+  actorId: input.reviewerId,
+  workOrderId: workOrder.id,
+  action:
+    input.decision === ReviewDecision.APPROVED
+      ? "SERVICE_REPORT_APPROVED"
+      : "SERVICE_REPORT_REWORK_REQUESTED",
+  entityType: "REVIEW",
+  entityId: review.id,
+  metadata: {
+    serviceReportId: latestReport.id,
+    decision: input.decision,
+    previousStatus: workOrder.status,
+    newStatus: nextStatus,
+    comments: input.comments ?? null,
+  },
+});
+
+      // Rework hands the job back to the technician who submitted the report.
+      await notifyUsers(tx, {
+        userIds: [latestReport.technicianId],
+        type: nextStatus === WorkOrderStatus.APPROVED ? "REPORT_APPROVED" : "REPORT_REWORK_REQUESTED",
+        message:
+          nextStatus === WorkOrderStatus.APPROVED
+            ? `Your report for "${workOrder.title}" was approved`
+            : `Rework requested for "${workOrder.title}": ${input.comments}`,
+        data: { workOrderId: workOrder.id },
+      });
+      await broadcastWorkOrderChange(tx, input.organizationId, workOrder.id);
+
       return {
         review,
         workOrderStatus: nextStatus,
@@ -177,4 +214,45 @@ export async function createReview(input: CreateReviewInput) {
 
     throw error;
   }
+}
+
+// Reports waiting for a supervisor decision, oldest first.
+export async function getReviewQueue(organizationId: string, page: number, limit: number) {
+  const where = {
+    status: WorkOrderStatus.SUBMITTED,
+    site: { customer: { organizationId } },
+  };
+
+  const [data, total] = await prisma.$transaction([
+    prisma.workOrder.findMany({
+      where,
+      orderBy: { updatedAt: "asc" },
+      skip: (page - 1) * limit,
+      take: limit,
+      include: {
+        site: { include: { customer: true } },
+        serviceReports: {
+          orderBy: { version: "desc" },
+          take: 1,
+          include: { technician: { select: { id: true, name: true } } },
+        },
+      },
+    }),
+    prisma.workOrder.count({ where }),
+  ]);
+
+  return { data, pagination: paginationMeta(total, page, limit) };
+}
+
+export async function getReviewHistory(organizationId: string, workOrderId: string) {
+  return prisma.review.findMany({
+    where: {
+      serviceReport: { workOrderId, workOrder: { site: { customer: { organizationId } } } },
+    },
+    orderBy: { reviewedAt: "desc" },
+    include: {
+      reviewer: { select: { id: true, name: true } },
+      serviceReport: { select: { id: true, version: true } },
+    },
+  });
 }

@@ -16,10 +16,11 @@ type WorkOrderFileUploadProps = {
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024
 
-const ALLOWED_IMAGE_TYPES = [
+const ALLOWED_TYPES = [
   'image/jpeg',
   'image/png',
   'image/webp',
+  'application/pdf',
 ]
 
 function WorkOrderFileUpload({
@@ -55,9 +56,9 @@ function WorkOrderFileUpload({
       const validFiles: File[] = []
 
       for (const file of selectedFiles) {
-        if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+        if (!ALLOWED_TYPES.includes(file.type)) {
           setValidationError(
-            `${file.name}: Only JPEG, PNG and WebP images are allowed.`,
+            `${file.name}: Only JPEG, PNG, WebP and PDF files are allowed.`,
           )
           continue
         }
@@ -150,7 +151,7 @@ function WorkOrderFileUpload({
 
   return (
     <section>
-      <h3>Upload Work Order Evidence</h3>
+      <h3>Upload evidence</h3>
 
       <p>
         Upload photos showing the condition of the equipment
@@ -159,7 +160,8 @@ function WorkOrderFileUpload({
 
       <input
         type="file"
-        accept="image/jpeg,image/png,image/webp"
+        accept="image/jpeg,image/png,image/webp,application/pdf"
+        aria-label="Choose photos or documents"
         multiple
         onChange={handleFileChange}
         disabled={uploadMutation.isPending}
@@ -207,7 +209,7 @@ function WorkOrderFileUpload({
 
       {uploadMutation.isError && (
         <p role="alert">
-          Upload failed. Please try again.
+          {uploadMutation.error.message}
         </p>
       )}
 

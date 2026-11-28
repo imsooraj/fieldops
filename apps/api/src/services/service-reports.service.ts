@@ -11,14 +11,18 @@ import type { CreateServiceReportInput } from "../validators/service-reports.val
 
 import { canTransitionWorkOrderStatus } from "../utils/work-order-workflow.js";
 import { canRolePerformWorkOrderTransition } from "../utils/work-order-authorization.js";
+import { randomUUID } from "node:crypto";
 import { createAuditLog } from "./audit-logs.service.js";
+import { broadcastWorkOrderChange, findUserIdsByRole, notifyUsers } from "./notify.service.js";
+import { storage } from "../storage/storage.js";
+import { detectMimeType } from "../utils/file-type.js";
 
 interface CreateServiceReportServiceInput {
   workOrderId: string;
   organizationId: string;
   technicianId: string;
   role: string;
-  notes: CreateServiceReportInput["notes"];
+  report: CreateServiceReportInput;
 }
 
 interface GetServiceReportsInput {
@@ -47,6 +51,7 @@ export async function createServiceReport(
       select: {
         id: true,
         status: true,
+        title: true,
       },
     });
 
@@ -65,7 +70,6 @@ export async function createServiceReport(
         technicianId: input.technicianId,
         status: {
           in: [
-            AssignmentStatus.ASSIGNED,
             AssignmentStatus.ACCEPTED,
             AssignmentStatus.IN_PROGRESS,
             AssignmentStatus.COMPLETED,
@@ -86,15 +90,47 @@ export async function createServiceReport(
     });
 
     if (!assignment) {
-      throw new AppError(
-        "You are not assigned to this work order",
-        403,
-        "WORK_ORDER_ASSIGNMENT_REQUIRED"
-      );
-    }
+  throw new AppError(
+    "You are not assigned to this work order",
+    403,
+    "WORK_ORDER_ASSIGNMENT_REQUIRED"
+  );
+}
 
-    // 3. Validate the current workflow status.
-    const nextStatus = WorkOrderStatus.SUBMITTED;
+// ADD INSPECTION VALIDATION HERE
+const submittedInspection = await tx.inspection.findFirst({
+  where: {
+    workOrderId: workOrder.id,
+    technicianId: input.technicianId,
+    status: "SUBMITTED",
+    workOrder: {
+      site: {
+        customer: {
+          organizationId: input.organizationId,
+        },
+      },
+    },
+  },
+  select: {
+    id: true,
+  },
+});
+
+// Inspections are mandatory once the organization has a published checklist.
+const publishedTemplates = await tx.checklistTemplate.count({
+  where: { organizationId: input.organizationId, status: "PUBLISHED" },
+});
+
+if (!submittedInspection && publishedTemplates > 0) {
+  throw new AppError(
+    "Submit an inspection before submitting the service report",
+    409,
+    "INSPECTION_REQUIRED"
+  );
+}
+
+// Continue with existing workflow validation
+const nextStatus = WorkOrderStatus.SUBMITTED;
 
     const isValidTransition = canTransitionWorkOrderStatus(
       workOrder.status,
@@ -160,28 +196,84 @@ export async function createServiceReport(
       );
     }
 
-    // 7. Create a new report version.
-    const serviceReport = await tx.serviceReport.create({
-      data: {
-        workOrderId: workOrder.id,
-        technicianId: input.technicianId,
-        version: nextVersion,
-        notes: input.notes,
-      },
-      include: {
-        technician: {
-          select: {
-            id: true,
-            name: true,
-          },
+    let serviceReport;
+
+try {
+  serviceReport = await tx.serviceReport.create({
+    data: {
+      workOrderId: workOrder.id,
+      technicianId: input.technicianId,
+      version: nextVersion,
+      notes: input.report.notes,
+      diagnosis: input.report.diagnosis || null,
+      correctiveAction: input.report.correctiveAction || null,
+    },
+    include: {
+      technician: {
+        select: {
+          id: true,
+          name: true,
         },
       },
+    },
+  });
+} catch (error) {
+  if (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === "P2002"
+  ) {
+    throw new AppError(
+      "A report version already exists. Please refresh and try again.",
+      409,
+      "SERVICE_REPORT_VERSION_CONFLICT"
+    );
+  }
+
+  throw error;
+}
+
+    // 7a. Link the evidence collected so far to this report version.
+    await tx.attachment.updateMany({
+      where: { workOrderId: workOrder.id, serviceReportId: null },
+      data: { serviceReportId: serviceReport.id },
     });
+
+    // 7b. Persist the captured signature.
+    if (input.report.signature) {
+      const { signerName, signerRole, dataUrl } = input.report.signature;
+      const image = Buffer.from(dataUrl.split(",")[1] ?? "", "base64");
+
+      if (detectMimeType(image) !== "image/png") {
+        throw new AppError("Signature must be a PNG image", 400, "INVALID_SIGNATURE");
+      }
+
+      const storageKey = `${input.organizationId}/${workOrder.id}/signature-${randomUUID()}.png`;
+      await storage().put(storageKey, image, "image/png");
+
+      await tx.signature.create({
+        data: {
+          serviceReportId: serviceReport.id,
+          capturedById: input.technicianId,
+          signerName,
+          signerRole,
+          storageKey,
+        },
+      });
+    }
+
+    await notifyUsers(tx, {
+      userIds: await findUserIdsByRole(tx, input.organizationId, ["MANAGER"]),
+      type: "SERVICE_REPORT_SUBMITTED",
+      message: `A report for "${workOrder.title}" is waiting for review`,
+      data: { workOrderId: workOrder.id },
+    });
+    await broadcastWorkOrderChange(tx, input.organizationId, workOrder.id);
 
     // 8. Create an audit record for report submission.
     await createAuditLog(tx, {
       organizationId: input.organizationId,
       actorId: input.technicianId,
+      workOrderId: workOrder.id,
       action: "SERVICE_REPORT_SUBMITTED",
       entityType: "SERVICE_REPORT",
       entityId: serviceReport.id,
@@ -263,6 +355,11 @@ export async function getServiceReports(
         workOrderId: input.workOrderId,
       },
       include: {
+        reviews: { include: { reviewer: { select: { id: true, name: true } } } },
+        signatures: {
+          select: { id: true, signerName: true, signerRole: true, signedAt: true },
+        },
+        attachments: { select: { id: true, fileName: true, mimeType: true } },
         technician: {
           select: {
             id: true,
@@ -303,6 +400,11 @@ export async function getServiceReportById(
         },
       },
       include: {
+        reviews: { include: { reviewer: { select: { id: true, name: true } } } },
+        signatures: {
+          select: { id: true, signerName: true, signerRole: true, signedAt: true },
+        },
+        attachments: { select: { id: true, fileName: true, mimeType: true } },
         technician: {
           select: {
             id: true,

@@ -1,166 +1,147 @@
-
 import type { Request, Response, NextFunction } from "express";
 
+import { WorkOrderStatus } from "../generated/prisma/client.js";
+import { notFound } from "../errors/app-error.js";
 import {
-  getWorkOrders,
+  closeWorkOrder,
+  createWorkOrder,
   getWorkOrderById,
+  getWorkOrders,
+  updateWorkOrder,
   updateWorkOrderStatus,
 } from "../services/work-orders.service.js";
-
 import {
+  createWorkOrderSchema,
   getWorkOrdersQuerySchema,
+  updateWorkOrderSchema,
   updateWorkOrderStatusSchema,
+  workOrderActionSchema,
 } from "../validators/work-orders.validator.js";
+import { getAuth, ok, uuidParam } from "../utils/http.js";
+import { assertWorkOrderAccess } from "../utils/scope.js";
+import { respondIdempotent } from "../utils/idempotent-response.js";
 
-// GET /api/v1/work-orders
-export async function getWorkOrdersController(
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
+export async function getWorkOrdersController(req: Request, res: Response, next: NextFunction) {
   try {
-    const organizationId = res.locals.auth?.organizationId;
+    const query = getWorkOrdersQuerySchema.parse(req.query);
+    const result = await getWorkOrders(getAuth(res), query);
 
-    if (!organizationId) {
-      res.status(401).json({
-        success: false,
-        message: "Authentication required",
-      });
-      return;
-    }
+    res.status(200).json({ success: true, message: "Work orders fetched successfully", ...result });
+  } catch (error) {
+    next(error);
+  }
+}
 
-    const validation = getWorkOrdersQuerySchema.safeParse(req.query);
+export async function getWorkOrderByIdController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const workOrder = await getWorkOrderById(getAuth(res), uuidParam(req, "workOrderId"));
 
-    if (!validation.success) {
-      res.status(400).json({
-        success: false,
-        message: "Invalid query parameters",
-        errors: validation.error.flatten(),
-      });
-      return;
-    }
+    if (!workOrder) throw notFound("Work order");
 
-    const result = await getWorkOrders(
-      organizationId,
-      validation.data
-    );
+    ok(res, workOrder, "Work order fetched successfully");
+  } catch (error) {
+    next(error);
+  }
+}
 
-    res.status(200).json({
-      success: true,
-      message: "Work orders fetched successfully",
-      ...result,
+export async function createWorkOrderController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const auth = getAuth(res);
+    const input = createWorkOrderSchema.parse(req.body);
+
+    await respondIdempotent(req, res, {
+      payload: input,
+      status: 201,
+      message: "Work order created successfully",
+      operation: (tx) =>
+        createWorkOrder(
+          { input, organizationId: auth.organizationId, actorId: auth.userId },
+          tx
+        ),
     });
   } catch (error) {
     next(error);
   }
 }
 
-// GET /api/v1/work-orders/:workOrderId
-export async function getWorkOrderByIdController(
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
+export async function updateWorkOrderController(req: Request, res: Response, next: NextFunction) {
   try {
-    const workOrderId = req.params.workOrderId;
+    const input = updateWorkOrderSchema.parse(req.body);
+    const workOrder = await updateWorkOrder(getAuth(res), uuidParam(req, "workOrderId"), input);
 
-    if (typeof workOrderId !== "string" || !workOrderId.trim()) {
-      res.status(400).json({
-        success: false,
-        message: "Invalid work order ID",
-      });
-      return;
-    }
-
-    const organizationId = res.locals.auth?.organizationId;
-
-    if (!organizationId) {
-      res.status(401).json({
-        success: false,
-        message: "Authentication required",
-      });
-      return;
-    }
-
-    const workOrder = await getWorkOrderById(
-      workOrderId,
-      organizationId
-    );
-
-    if (!workOrder) {
-      res.status(404).json({
-        success: false,
-        message: "Work order not found",
-      });
-      return;
-    }
-
-    res.status(200).json({
-      success: true,
-      message: "Work order fetched successfully",
-      data: workOrder,
-    });
+    ok(res, workOrder, "Work order updated successfully");
   } catch (error) {
     next(error);
   }
 }
 
-// PATCH /api/v1/work-orders/:workOrderId/status
+// PATCH /work-orders/:workOrderId/status
 export async function updateWorkOrderStatusController(
   req: Request,
   res: Response,
   next: NextFunction
-): Promise<void> {
+) {
   try {
-    // 1. Get work-order ID from URL.
-    const workOrderId = req.params.workOrderId;
+    const { nextStatus, reason } = updateWorkOrderStatusSchema.parse(req.body);
+    await transition(req, res, nextStatus, reason);
+  } catch (error) {
+    next(error);
+  }
+}
 
-    if (typeof workOrderId !== "string" || !workOrderId.trim()) {
-      res.status(400).json({
-        success: false,
-        message: "Invalid work order ID",
-      });
-      return;
+// POST /work-orders/:workOrderId/{accept,start,pause,resume,complete,cancel,reopen,publish}
+export const workOrderActionController =
+  (nextStatus: WorkOrderStatus) => async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { reason } = workOrderActionSchema.parse(req.body ?? {});
+      await transition(req, res, nextStatus, reason);
+    } catch (error) {
+      next(error);
     }
+  };
 
-    // 2. Get authenticated user context.
-    const auth = res.locals.auth;
+async function transition(
+  req: Request,
+  res: Response,
+  nextStatus: WorkOrderStatus,
+  reason?: string
+) {
+  const auth = getAuth(res);
+  const workOrderId = uuidParam(req, "workOrderId");
 
-    if (!auth?.userId || !auth.organizationId || !auth.role) {
-      res.status(401).json({
-        success: false,
-        message: "Authentication required",
-      });
-      return;
-    }
+  await respondIdempotent(req, res, {
+    payload: { workOrderId, nextStatus, reason: reason ?? null },
+    message: "Work-order status updated successfully",
+    operation: (tx) =>
+      updateWorkOrderStatus(
+        {
+          workOrderId,
+          organizationId: auth.organizationId,
+          actorId: auth.userId,
+          role: auth.role,
+          nextStatus,
+          reason,
+        },
+        tx
+      ),
+  });
+}
 
-    // 3. Validate request body.
-    const validation = updateWorkOrderStatusSchema.safeParse(req.body);
+export async function closeWorkOrderController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const auth = getAuth(res);
+    const workOrderId = uuidParam(req, "workOrderId");
 
-    if (!validation.success) {
-      res.status(400).json({
-        success: false,
-        message: "Invalid work-order status",
-        errors: validation.error.flatten(),
-      });
-      return;
-    }
+    await assertWorkOrderAccess(auth, workOrderId);
 
-    // 4. Update work order and create audit record.
-    const workOrder = await updateWorkOrderStatus({
+    const result = await closeWorkOrder({
       workOrderId,
       organizationId: auth.organizationId,
       actorId: auth.userId,
       role: auth.role,
-      nextStatus: validation.data.nextStatus,
     });
 
-    // 5. Return updated work order.
-    res.status(200).json({
-      success: true,
-      message: "Work-order status updated successfully",
-      data: workOrder,
-    });
+    ok(res, result, "Work order closed successfully");
   } catch (error) {
     next(error);
   }

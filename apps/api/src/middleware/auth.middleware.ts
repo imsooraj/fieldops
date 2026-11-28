@@ -23,6 +23,7 @@ export async function authenticate(
       res.status(401).json({
         success: false,
         message: "Authentication required",
+          code: "AUTHENTICATION_REQUIRED",
       });
       return;
     }
@@ -48,6 +49,7 @@ export async function authenticate(
       res.status(401).json({
         success: false,
         message: "Invalid session",
+          code: "INVALID_SESSION",
       });
       return;
     }
@@ -60,6 +62,7 @@ export async function authenticate(
       res.status(401).json({
         success: false,
         message: "Session expired or revoked",
+          code: "SESSION_EXPIRED",
       });
       return;
     }
@@ -69,6 +72,7 @@ export async function authenticate(
       res.status(403).json({
         success: false,
         message: "User account is inactive",
+          code: "ACCOUNT_INACTIVE",
       });
       return;
     }
@@ -80,6 +84,7 @@ export async function authenticate(
       res.status(403).json({
         success: false,
         message: "No organization membership found",
+          code: "NO_MEMBERSHIP",
       });
       return;
     }
@@ -94,6 +99,7 @@ export async function authenticate(
       res.status(400).json({
         success: false,
         message: "Invalid organization selection",
+          code: "INVALID_ORGANIZATION",
       });
       return;
     }
@@ -110,6 +116,7 @@ export async function authenticate(
         res.status(403).json({
           success: false,
           message: "You do not belong to this organization",
+          code: "ORGANIZATION_FORBIDDEN",
         });
         return;
       }
@@ -119,6 +126,7 @@ export async function authenticate(
       res.status(400).json({
         success: false,
         message: "Organization selection required",
+          code: "ORGANIZATION_REQUIRED",
       });
       return;
     }
@@ -128,6 +136,7 @@ export async function authenticate(
       userId: session.user.id,
       organizationId: selectedMembership.organizationId,
       role: selectedMembership.role,
+      customerId: selectedMembership.customerId,
     };
 
     next();

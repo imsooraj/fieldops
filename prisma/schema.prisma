@@ -8,6 +8,7 @@ datasource db {
 }
 
 enum WorkOrderStatus {
+  DRAFT
   CREATED
   ASSIGNED
   ACCEPTED
@@ -19,6 +20,7 @@ enum WorkOrderStatus {
   REWORK
   CANCELLED
   REOPENED
+  CLOSED
 }
 
 enum WorkOrderPriority {
@@ -60,11 +62,19 @@ model Organization {
   settings  Json?
   createdAt DateTime @default(now())
 
-  memberships        Membership[]
-  customers          Customer[]
-  invitations        Invitation[]
-  idempotencyRecords IdempotencyRecord[]
-  auditLogs          AuditLog[]
+  memberships           Membership[]
+  customers             Customer[]
+  invitations           Invitation[]
+  idempotencyRecords    IdempotencyRecord[]
+  auditLogs             AuditLog[]
+  checklistTemplates    ChecklistTemplate[]
+  inventoryItems        InventoryItem[]
+  inventoryTransactions InventoryTransaction[]
+  slaPolicies           SLAPolicy[]
+
+  teams            Team[]
+  attachments      Attachment[]
+  maintenancePlans MaintenancePlan[]
 }
 
 model User {
@@ -75,15 +85,24 @@ model User {
   status       String   @default("ACTIVE")
   createdAt    DateTime @default(now())
 
-  memberships             Membership[]
-  assignments             Assignment[]
-  sessions                Session[]
-  reviewsGiven Review[]                       @relation("ReviewReviewer")
-  sentInvitations         Invitation[]        @relation("InvitationSender")
-  idempotencyRecords      IdempotencyRecord[]
-  submittedServiceReports ServiceReport[]     @relation("ServiceReportTechnician")
-  auditLogs AuditLog[]                        @relation("AuditLogActor")
-  notifications Notification[]
+  memberships               Membership[]
+  assignments               Assignment[]
+  sessions                  Session[]
+  reviewsGiven              Review[]               @relation("ReviewReviewer")
+  sentInvitations           Invitation[]           @relation("InvitationSender")
+  idempotencyRecords        IdempotencyRecord[]
+  submittedServiceReports   ServiceReport[]        @relation("ServiceReportTechnician")
+  auditLogs                 AuditLog[]             @relation("AuditLogActor")
+  notifications             Notification[]
+  createdChecklistTemplates ChecklistTemplate[]    @relation("ChecklistTemplateCreator")
+  inspections               Inspection[]           @relation("InspectionTechnician")
+  inventoryTransactions     InventoryTransaction[] @relation("InventoryTransactionActor")
+
+  technicianProfile   TechnicianProfile?
+  uploadedAttachments Attachment[]         @relation("AttachmentUploader")
+  capturedSignatures  Signature[]          @relation("SignatureCapturer")
+  passwordResetTokens PasswordResetToken[]
+  requestedWorkOrders WorkOrder[]          @relation("WorkOrderRequester")
 }
 
 model Membership {
@@ -94,6 +113,12 @@ model Membership {
 
   user         User         @relation(fields: [userId], references: [id])
   organization Organization @relation(fields: [organizationId], references: [id])
+
+  // Set for CUSTOMER (self-service portal) members.
+  customerId String?
+  teamId     String?
+  customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  team       Team?     @relation(fields: [teamId], references: [id], onDelete: SetNull)
 
   @@unique([userId, organizationId])
   @@index([organizationId])
@@ -115,6 +140,8 @@ model Invitation {
   organization Organization @relation(fields: [organizationId], references: [id])
   invitedBy    User         @relation("InvitationSender", fields: [invitedById], references: [id])
 
+  customerId String?
+
   @@index([organizationId])
   @@index([email])
   @@index([expiresAt])
@@ -131,6 +158,9 @@ model Customer {
 
   organization Organization @relation(fields: [organizationId], references: [id])
   sites        Site[]
+
+  contacts    CustomerContact[]
+  memberships Membership[]
 
   @@index([organizationId])
 }
@@ -170,7 +200,18 @@ model Asset {
   site       Site        @relation(fields: [siteId], references: [id])
   workOrders WorkOrder[]
 
+  manufacturer       String?
+  model              String?
+  installedAt        DateTime?
+  warrantyProvider   String?
+  warrantyExpiresAt  DateTime?
+  warrantyNotifiedAt DateTime?
+  isActive           Boolean           @default(true)
+  maintenancePlans   MaintenancePlan[]
+
   @@index([siteId])
+  @@index([serialNumber])
+  @@index([warrantyExpiresAt])
 }
 
 model WorkOrder {
@@ -185,20 +226,52 @@ model WorkOrder {
   scheduledStart DateTime?
   scheduledEnd   DateTime?
 
+  slaPolicyId      String?
+  responseDueAt    DateTime?
+  resolutionDueAt  DateTime?
+  firstRespondedAt DateTime?
+  resolvedAt       DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  site           Site            @relation(fields: [siteId], references: [id])
-  asset          Asset?          @relation(fields: [assetId], references: [id])
-  assignments    Assignment[]
-  serviceReports ServiceReport[]
-  auditLogs AuditLog[]
+  site                  Site                   @relation(fields: [siteId], references: [id])
+  asset                 Asset?                 @relation(fields: [assetId], references: [id])
+  assignments           Assignment[]
+  serviceReports        ServiceReport[]
+  auditLogs             AuditLog[]
+  inspections           Inspection[]
+  inventoryTransactions InventoryTransaction[]
+  slaPolicy             SLAPolicy?             @relation(fields: [slaPolicyId], references: [id], onDelete: SetNull)
 
+  // Optimistic concurrency token for field edits.
+  version        Int       @default(0)
+  requiredSkills String[]  @default([])
+  holdReason     String?
+  cancelReason   String?
+  completedAt    DateTime?
+  closedAt       DateTime?
+  requestedById  String?
+  requestedBy    User?     @relation("WorkOrderRequester", fields: [requestedById], references: [id], onDelete: SetNull)
+
+  responseBreachNotifiedAt   DateTime?
+  resolutionBreachNotifiedAt DateTime?
+  overdueNotifiedAt          DateTime?
+
+  maintenancePlanId String?
+  plannedFor        DateTime?
+  maintenancePlan   MaintenancePlan? @relation(fields: [maintenancePlanId], references: [id], onDelete: SetNull)
+  attachments       Attachment[]
+
+  @@unique([maintenancePlanId, plannedFor])
   @@index([siteId])
   @@index([assetId])
   @@index([createdAt])
   @@index([status, createdAt])
   @@index([priority, createdAt])
+  @@index([responseDueAt])
+  @@index([resolutionDueAt])
+  @@index([status, scheduledEnd])
 }
 
 model Assignment {
@@ -280,6 +353,11 @@ model ServiceReport {
 
   technician User @relation("ServiceReportTechnician", fields: [technicianId], references: [id])
 
+  diagnosis        String?
+  correctiveAction String?
+  signatures       Signature[]
+  attachments      Attachment[]
+
   @@unique([workOrderId, version])
   @@index([workOrderId])
   @@index([technicianId])
@@ -287,13 +365,13 @@ model ServiceReport {
 }
 
 model Review {
-  id              String         @id @default(uuid())
+  id              String @id @default(uuid())
   serviceReportId String
   reviewerId      String
 
-  decision  ReviewDecision
-  comments  String?
-  reviewedAt DateTime @default(now())
+  decision   ReviewDecision
+  comments   String?
+  reviewedAt DateTime       @default(now())
 
   serviceReport ServiceReport @relation(fields: [serviceReportId], references: [id], onDelete: Restrict)
 
@@ -304,23 +382,22 @@ model Review {
   @@index([reviewedAt])
 }
 
-
 model AuditLog {
-  id             String   @id @default(uuid())
+  id             String  @id @default(uuid())
   organizationId String
   actorId        String?
 
-  action     String
-  entityType String
-  entityId   String
-  metadata   Json?
+  action      String
+  entityType  String
+  entityId    String
+  metadata    Json?
   workOrderId String?
 
   createdAt DateTime @default(now())
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
-  actor User? @relation("AuditLogActor", fields: [actorId], references: [id], onDelete: SetNull)
+  actor     User?      @relation("AuditLogActor", fields: [actorId], references: [id], onDelete: SetNull)
   workOrder WorkOrder? @relation(fields: [workOrderId], references: [id], onDelete: Restrict)
 
   @@index([workOrderId])
@@ -359,3 +436,314 @@ model OutboxEvent {
   @@index([status, lockedAt])
 }
 
+enum ChecklistResponseType {
+  YES_NO
+  PASS_FAIL
+  TEXT
+  NUMBER
+  PHOTO
+}
+
+enum ChecklistTemplateStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum InspectionStatus {
+  DRAFT
+  SUBMITTED
+}
+
+enum InventoryTransactionType {
+  RECEIVED
+  CONSUMED
+  RETURNED
+  ADJUSTMENT
+}
+
+model ChecklistTemplate {
+  id             String @id @default(uuid())
+  organizationId String
+  createdById    String
+
+  templateCode String
+  name         String
+  description  String?
+  version      Int                     @default(1)
+  status       ChecklistTemplateStatus @default(DRAFT)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  createdBy    User         @relation("ChecklistTemplateCreator", fields: [createdById], references: [id])
+
+  items       ChecklistItem[]
+  inspections Inspection[]
+
+  @@unique([organizationId, templateCode, version])
+  @@index([organizationId, status])
+  @@index([createdById])
+}
+
+model ChecklistItem {
+  id         String @id @default(uuid())
+  templateId String
+
+  question         String
+  description      String?
+  responseType     ChecklistResponseType
+  isRequired       Boolean               @default(true)
+  isSafetyCritical Boolean               @default(false)
+
+  sortOrder Int @default(0)
+
+  // Used for NUMBER response validation.
+  minValue Float?
+  maxValue Float?
+
+  // Used for future configurable options and response choices.
+  options Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  template ChecklistTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+
+  results InspectionResult[]
+
+  @@index([templateId, sortOrder])
+}
+
+model Inspection {
+  id           String @id @default(uuid())
+  workOrderId  String
+  templateId   String
+  technicianId String
+
+  // Preserve the exact version used for this inspection.
+  templateVersion Int
+
+  status InspectionStatus @default(DRAFT)
+
+  startedAt   DateTime  @default(now())
+  submittedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  workOrder WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Restrict)
+
+  template ChecklistTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+
+  technician User @relation("InspectionTechnician", fields: [technicianId], references: [id])
+
+  results InspectionResult[]
+
+  hasSafetyFailure Boolean @default(false)
+  escalationNote   String?
+
+  @@index([workOrderId])
+  @@index([templateId])
+  @@index([technicianId])
+  @@index([status])
+}
+
+model InspectionResult {
+  id              String @id @default(uuid())
+  inspectionId    String
+  checklistItemId String
+
+  // Flexible response storage for YES_NO, PASS_FAIL,
+  // TEXT, NUMBER and PHOTO response types.
+  response Json?
+
+  notes String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  inspection Inspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+
+  checklistItem ChecklistItem @relation(fields: [checklistItemId], references: [id], onDelete: Restrict)
+
+  @@unique([inspectionId, checklistItemId])
+  @@index([checklistItemId])
+}
+
+model InventoryItem {
+  id             String   @id @default(uuid())
+  organizationId String
+  sku            String
+  name           String
+  description    String?
+  unit           String
+  currentStock   Decimal  @default(0) @db.Decimal(12, 3)
+  lowStockAt     Decimal  @default(0) @db.Decimal(12, 3)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  transactions InventoryTransaction[]
+
+  @@unique([organizationId, sku])
+  @@index([organizationId, name])
+  @@index([organizationId, isActive])
+}
+
+model InventoryTransaction {
+  id              String                   @id @default(uuid())
+  organizationId  String
+  inventoryItemId String
+  workOrderId     String?
+  actorId         String
+  type            InventoryTransactionType
+  quantity        Decimal                  @db.Decimal(12, 3)
+  unitCost        Decimal?                 @db.Decimal(12, 2)
+  notes           String?
+  createdAt       DateTime                 @default(now())
+
+  organization  Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  inventoryItem InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
+  workOrder     WorkOrder?    @relation(fields: [workOrderId], references: [id], onDelete: Restrict)
+  actor         User          @relation("InventoryTransactionActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, createdAt])
+  @@index([inventoryItemId, createdAt])
+  @@index([workOrderId])
+  @@index([actorId])
+}
+
+model SLAPolicy {
+  id                      String            @id @default(uuid())
+  organizationId          String
+  priority                WorkOrderPriority
+  responseTargetMinutes   Int
+  resolutionTargetMinutes Int
+  isActive                Boolean           @default(true)
+  createdAt               DateTime          @default(now())
+  updatedAt               DateTime          @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  workOrders   WorkOrder[]
+
+  @@unique([organizationId, priority])
+  @@index([organizationId, isActive])
+}
+
+model Team {
+  id             String   @id @default(uuid())
+  organizationId String
+  name           String
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  members      Membership[]
+
+  @@unique([organizationId, name])
+}
+
+model TechnicianProfile {
+  id            String   @id @default(uuid())
+  userId        String   @unique
+  phone         String?
+  skills        String[] @default([])
+  // ISO weekdays, 1 = Monday.
+  workDays      Int[]    @default([1, 2, 3, 4, 5])
+  dayStart      String   @default("09:00")
+  dayEnd        String   @default("18:00")
+  isAvailable   Boolean  @default(true)
+  baseLatitude  Float?
+  baseLongitude Float?
+  updatedAt     DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model CustomerContact {
+  id         String   @id @default(uuid())
+  customerId String
+  name       String
+  email      String?
+  phone      String?
+  title      String?
+  isPrimary  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+}
+
+model Attachment {
+  id              String   @id @default(uuid())
+  organizationId  String
+  workOrderId     String
+  serviceReportId String?
+  uploadedById    String
+  storageKey      String   @unique
+  fileName        String
+  mimeType        String
+  size            Int
+  createdAt       DateTime @default(now())
+
+  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  workOrder     WorkOrder      @relation(fields: [workOrderId], references: [id], onDelete: Restrict)
+  serviceReport ServiceReport? @relation(fields: [serviceReportId], references: [id], onDelete: SetNull)
+  uploadedBy    User           @relation("AttachmentUploader", fields: [uploadedById], references: [id])
+
+  @@index([workOrderId])
+  @@index([serviceReportId])
+}
+
+model Signature {
+  id              String   @id @default(uuid())
+  serviceReportId String
+  capturedById    String
+  signerName      String
+  signerRole      String
+  storageKey      String   @unique
+  signedAt        DateTime @default(now())
+
+  serviceReport ServiceReport @relation(fields: [serviceReportId], references: [id], onDelete: Cascade)
+  capturedBy    User          @relation("SignatureCapturer", fields: [capturedById], references: [id])
+
+  @@index([serviceReportId])
+}
+
+model MaintenancePlan {
+  id             String            @id @default(uuid())
+  organizationId String
+  assetId        String
+  title          String
+  description    String?
+  priority       WorkOrderPriority @default(MEDIUM)
+  intervalDays   Int
+  leadDays       Int               @default(7)
+  nextDueAt      DateTime
+  isActive       Boolean           @default(true)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  asset        Asset        @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  workOrders   WorkOrder[]
+
+  @@index([organizationId, isActive])
+  @@index([isActive, nextDueAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}

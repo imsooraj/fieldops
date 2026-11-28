@@ -36,7 +36,7 @@ export const authorizeWorkOrderAssignment: RequestHandler = async (
         workOrderId,
         technicianId: auth.userId,
         status: {
-          in: ["ASSIGNED", "ACCEPTED", "IN_PROGRESS"],
+          in: ["ASSIGNED", "ACCEPTED", "IN_PROGRESS", "COMPLETED"],
         },
         unassignedAt: null,
         workOrder: {

@@ -16,6 +16,7 @@ interface ExecuteIdempotentInput {
   method: string;
   endpoint: string;
   payload: unknown;
+  isolationLevel?: Prisma.TransactionIsolationLevel;
 
   operation: (
     tx: Prisma.TransactionClient
@@ -173,7 +174,7 @@ export async function executeIdempotent(
           body: operationResult.body,
           replayed: false,
         };
-      });
+      }, { isolationLevel: input.isolationLevel });
     } catch (error) {
       // A concurrent request may have claimed the same key first.
       if (!isUniqueConstraintError(error)) {

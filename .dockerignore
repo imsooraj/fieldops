@@ -1,0 +1,12 @@
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+**/uploads
+**/*.zip
+**/*.sql.bak
+fieldops-*.sql
+generated
+test-results
+playwright-report
+.git

@@ -1,11 +1,13 @@
 import { Navigate, Outlet } from 'react-router-dom'
 import type { UserRole } from '../../features/auth/types/auth'
 import { useCurrentUser } from '../../features/auth/hooks/useCurrentUser'
+import { PageHeader } from '../ui/Page'
 
 type RoleRouteProps = {
   allowedRoles: UserRole[]
 }
 
+// A usability guard only; the API enforces authorization.
 function RoleRoute({ allowedRoles }: RoleRouteProps) {
   const { data: user, isPending, isError } = useCurrentUser()
 
@@ -17,10 +19,14 @@ function RoleRoute({ allowedRoles }: RoleRouteProps) {
     return <Navigate to="/login" replace />
   }
 
-  const hasPermission = allowedRoles.includes(user.role)
-
-  if (!hasPermission) {
-    return <Navigate to="/app/dashboard" replace />
+  if (!allowedRoles.includes(user.role)) {
+    return (
+      <PageHeader
+        eyebrow="403"
+        title="Access denied"
+        description="Your role does not allow this page."
+      />
+    )
   }
 
   return <Outlet />

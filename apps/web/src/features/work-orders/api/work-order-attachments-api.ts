@@ -6,8 +6,7 @@ export type WorkOrderAttachmentDTO = {
   fileName: string
   mimeType: string
   size: number
-  url?: string
-  uploadedAt?: string
+  createdAt?: string
 }
 
 export type UploadAttachmentsResponse = {
