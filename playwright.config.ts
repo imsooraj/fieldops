@@ -17,6 +17,12 @@ const apiEnv = {
   UPLOAD_DIR: "node_modules/.tmp/e2e-uploads",
   STORAGE_DRIVER: "local",
   DISABLE_RATE_LIMIT: "true",
+  // Never use real email, push or routing services from tests.
+  SMTP_URL: "",
+  SMTP_HOST: "",
+  VAPID_PUBLIC_KEY: "",
+  VAPID_PRIVATE_KEY: "",
+  ROUTING_URL: "",
 };
 
 export default defineConfig({
@@ -35,7 +41,7 @@ export default defineConfig({
   webServer: [
     {
       // Recreate and seed the database before the API starts.
-      command: "npx tsx tests/e2e/prepare-database.ts && npm run start:e2e -w @fieldops/api",
+      command: "npx tsx tests/e2e/prepare-database.ts && npm run start:e2e -w @simplifield/api",
       url: `http://localhost:${API_PORT}/health/ready`,
       env: apiEnv,
       timeout: 180_000,
@@ -43,7 +49,8 @@ export default defineConfig({
     {
       command: `npm run dev -w web -- --port ${WEB_PORT} --strictPort`,
       url: `http://localhost:${WEB_PORT}`,
-      env: { VITE_API_BASE_URL: `http://localhost:${API_PORT}` },
+      // Tests never use a real Maps key.
+      env: { VITE_API_BASE_URL: `http://localhost:${API_PORT}`, VITE_GOOGLE_MAPS_API_KEY: "" },
       timeout: 120_000,
     },
   ],

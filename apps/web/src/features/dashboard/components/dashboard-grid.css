@@ -1,0 +1,35 @@
+/* Dashboard grid: 12 columns on desktop, folding to 6 and then 1. */
+.dash-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--space-4);
+  align-items: stretch;
+}
+
+.dash-grid > * { grid-column: span 6; min-width: 0; }
+.dash-grid > .dash-wide { grid-column: 1 / -1; }
+.dash-grid > .dash-kpis,
+.dash-grid > .welcome { grid-column: span 3; }
+
+/* Long lists scroll inside their own card. */
+.dash-grid .ui-list { max-height: 380px; padding-right: var(--space-2); overflow-y: auto; }
+
+/* Figures: label above a large number, no boxes */
+.dash-kpis { display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-4); padding: var(--space-6); }
+.dash-kpi { display: flex; flex-direction: column; gap: 2px; color: var(--ink); text-decoration: none; }
+.dash-kpi span { color: var(--muted); font-size: 13px; }
+.dash-kpi strong { font-size: 34px; font-weight: 500; letter-spacing: -1px; line-height: 1.15; }
+.dash-kpi strong.is-alert { color: #d9822b; }
+.dash-kpi:hover strong, .dash-kpi:focus-visible strong { color: var(--accent-ink); }
+.dash-kpi:hover strong.is-alert { color: #b86a1b; }
+
+@media (max-width: 1280px) {
+  .dash-grid > .dash-kpis,
+  .dash-grid > .welcome { grid-column: span 6; }
+  .dash-grid > :first-child { grid-column: 1 / -1; }
+}
+
+@media (max-width: 860px) {
+  .dash-grid { grid-template-columns: minmax(0, 1fr); }
+  .dash-grid > * { grid-column: 1 / -1 !important; }
+}

@@ -6,7 +6,7 @@ import Button from "../../../components/ui/Button";
 import FormDialog from "../../../components/ui/FormDialog";
 import { Badge, PageHeader, Panel, QueryState } from "../../../components/ui/Page";
 import { api } from "../../../lib/api-client";
-import { formatDateTime, formatLabel } from "../../../lib/format";
+import { formatDateTime, formatDuration, formatLabel } from "../../../lib/format";
 import { optional, positiveNumber, required } from "../../../lib/form-schemas";
 import { useApiMutation } from "../../../lib/useApiMutation";
 
@@ -73,7 +73,7 @@ function SettingsPage() {
   return (
     <div className="ui-stack">
       <PageHeader eyebrow="Administration" title="Organization settings" />
-      <div className="ui-grid">
+      <div className="ui-grid-3">
         <Panel
           title="Organization"
           actions={<Button variant="secondary" onClick={() => setDialog("organization")}>Edit</Button>}
@@ -119,7 +119,8 @@ function SettingsPage() {
                   <span>
                     {formatLabel(p.priority)}
                     <small className="ui-sub">
-                      Respond {p.responseTargetMinutes} min · resolve {p.resolutionTargetMinutes} min
+                      Respond in {formatDuration(p.responseTargetMinutes)} · resolve in{" "}
+                      {formatDuration(p.resolutionTargetMinutes)}
                     </small>
                   </span>
                   <span className="ui-actions">
@@ -141,9 +142,10 @@ function SettingsPage() {
             </ul>
           </QueryState>
         </Panel>
+      </div>
         <Panel title="Recent audit events">
           <QueryState query={audit}>
-            <ul className="ui-list">
+            <ul className="ui-list ui-list-scroll">
               {audit.data?.map((event) => (
                 <li key={event.id}>
                   <span>{formatLabel(event.action)}</span>
@@ -155,7 +157,6 @@ function SettingsPage() {
             </ul>
           </QueryState>
         </Panel>
-      </div>
 
       {dialog === "organization" && org && (
         <FormDialog

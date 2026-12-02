@@ -1,7 +1,7 @@
 import { WorkOrderStatus as S } from "../generated/prisma/client.js";
 import { ROLES, type Role } from "./roles.js";
 
-// ADMIN may perform every globally valid transition (see work-order-authorization).
+// ADMIN may perform every valid transition except the technician's (see work-order-authorization).
 export const WORK_ORDER_ROLE_TRANSITIONS: Partial<
   Record<Role, Partial<Record<S, readonly S[]>>>
 > = {

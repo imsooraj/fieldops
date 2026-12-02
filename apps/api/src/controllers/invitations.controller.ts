@@ -8,6 +8,9 @@ import type {
 import { createInvitationSchema } from "../validators/invitations.validator.js";
 import { createInvitation } from "../services/invitations.service.js";
 import { exposeOneTimeLinks, webUrl } from "../services/accounts.service.js";
+import { prisma } from "../config/database.js";
+import { invitationEmail } from "../services/email-templates.js";
+import { sendEmail } from "../services/email.service.js";
 
 export async function createInvitationController(
   req: Request,
@@ -56,19 +59,37 @@ export async function createInvitationController(
       invitedById: auth.userId,
     });
 
-    // 5. Return invitation metadata.
+    // 5. Email the one-time link when a provider is configured.
+    const acceptUrl = webUrl(`/accept-invitation?token=${result.token}`);
+    const [organization, inviter] = await Promise.all([
+      prisma.organization.findUniqueOrThrow({
+        where: { id: auth.organizationId },
+        select: { name: true },
+      }),
+      prisma.user.findUniqueOrThrow({ where: { id: auth.userId }, select: { name: true } }),
+    ]);
+    const emailSent = await sendEmail(
+      invitationEmail({
+        to: result.invitation.email,
+        organizationName: organization.name,
+        inviterName: inviter.name,
+        role: result.invitation.role,
+        url: acceptUrl,
+      })
+    );
+
+    // 6. Return invitation metadata.
     // The accept link is included only when no email delivery is configured.
     res.status(201).json({
       success: true,
-      message: "Invitation created successfully",
+      message: emailSent ? "Invitation emailed" : "Invitation created successfully",
       data: {
         id: result.invitation.id,
         email: result.invitation.email,
         role: result.invitation.role,
         expiresAt: result.invitation.expiresAt,
-        acceptUrl: exposeOneTimeLinks()
-          ? webUrl(`/accept-invitation?token=${result.token}`)
-          : null,
+        emailSent,
+        acceptUrl: exposeOneTimeLinks() ? acceptUrl : null,
       },
     });
   } catch (error) {

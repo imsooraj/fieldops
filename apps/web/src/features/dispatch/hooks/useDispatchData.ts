@@ -2,23 +2,16 @@
 import { useQuery } from "@tanstack/react-query";
 
 import {
-  getTechnicians,
   getTechnicianAvailability,
   getUnassignedWorkOrders,
   getScheduledWorkOrders,
 } from "../api/dispatch-api";
 
-export function useDispatchTechnicians() {
-  return useQuery({
-    queryKey: ["dispatch", "technicians"],
-    queryFn: getTechnicians,
-  });
-}
-
 export function useTechnicianAvailability(
   start: string,
   end: string,
-  enabled: boolean
+  enabled: boolean,
+  excludeWorkOrderId?: string
 ) {
   return useQuery({
     queryKey: [
@@ -26,8 +19,9 @@ export function useTechnicianAvailability(
       "technician-availability",
       start,
       end,
+      excludeWorkOrderId,
     ],
-    queryFn: () => getTechnicianAvailability(start, end),
+    queryFn: () => getTechnicianAvailability(start, end, excludeWorkOrderId),
     enabled,
     staleTime: 15_000,
   });

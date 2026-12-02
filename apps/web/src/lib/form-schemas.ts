@@ -33,3 +33,15 @@ export const list = z
       .map((item) => item.trim())
       .filter(Boolean)
   );
+
+// For text inputs: anything that is not a plain decimal number is reported,
+// instead of being silently dropped as <input type="number"> does.
+export const optionalDecimal = z
+  .string()
+  .trim()
+  .optional()
+  .refine(
+    (value) => !value || (/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(value) && Number.isFinite(Number(value))),
+    "Enter a valid number"
+  )
+  .transform((value) => (value ? Number(value) : null));

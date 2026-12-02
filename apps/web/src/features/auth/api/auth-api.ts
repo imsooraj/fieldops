@@ -1,5 +1,6 @@
 import { apiRequest } from "../../../lib/api-client";
 import { clearOfflineData, withSnapshot } from "../../../lib/offline/db";
+import { disablePush } from "../../notifications/push";
 
 import type {
   CurrentUserResponse,
@@ -70,6 +71,8 @@ export async function getCurrentUser(): Promise<UserDTO> {
 
 export async function logout(): Promise<void> {
   try {
+    // While still signed in: a shared device must stop receiving this user's alerts.
+    await disablePush();
     await apiRequest("/api/v1/auth/logout", {
       method: "POST",
     });

@@ -6,7 +6,7 @@ const healthRouter = Router();
 
 // Liveness: the process is up.
 healthRouter.get("/", (_req, res) => {
-  res.status(200).json({ success: true, message: "FieldOps API is running" });
+  res.status(200).json({ success: true, message: "SimpliField API is running" });
 });
 
 // Readiness: dependencies are reachable.

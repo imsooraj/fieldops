@@ -7,6 +7,7 @@ import { api } from "../../../lib/api-client";
 import { formatDateTime, toLocalInput } from "../../../lib/format";
 import { withSnapshot } from "../../../lib/offline/db";
 import { useCurrentUser } from "../../auth/hooks/useCurrentUser";
+import RoutePlanner from "../components/RoutePlanner";
 
 type Assignment = {
   id: string;
@@ -22,82 +23,10 @@ type Assignment = {
   };
 };
 
-type RoutePlan = {
-  totalKm: number;
-  stops: {
-    workOrderId: string;
-    title: string;
-    siteName: string;
-    address: string;
-    latitude: number;
-    longitude: number;
-    legKm: number;
-    scheduledStart: string;
-  }[];
-  unlocated: { workOrderId: string; title: string; address: string }[];
-};
-
 function range(day: string, days: number) {
   const from = new Date(`${day}T00:00:00`);
   const to = new Date(from.getTime() + days * 86_400_000);
   return { from: from.toISOString(), to: to.toISOString() };
-}
-
-function RoutePlanner({ day, technicianId }: { day: string; technicianId?: string }) {
-  const query = useQuery({
-    queryKey: ["route-plan", day, technicianId],
-    queryFn: () =>
-      api.get<RoutePlan>("/schedule/route-plan", { ...range(day, 1), technicianId }),
-  });
-  const plan = query.data;
-  const directions = plan?.stops.length
-    ? `https://www.google.com/maps/dir/${plan.stops
-        .map((stop) => `${stop.latitude},${stop.longitude}`)
-        .join("/")}`
-    : "";
-
-  return (
-    <Panel
-      title="Suggested route for the day"
-      actions={
-        directions && (
-          <a className="ui-button" href={directions} target="_blank" rel="noreferrer">
-            Open directions
-          </a>
-        )
-      }
-    >
-      <QueryState query={query}>
-        {plan && plan.stops.length + plan.unlocated.length === 0 && (
-          <p className="ui-state">No visits scheduled on this day.</p>
-        )}
-        <ol className="ui-list">
-          {plan?.stops.map((stop, index) => (
-            <li key={`${stop.workOrderId}-${index}`}>
-              <span>
-                {index + 1}. {stop.siteName}
-                <small className="ui-sub">
-                  {stop.title} · {stop.address}
-                </small>
-              </span>
-              <span className="ui-sub">{stop.legKm} km</span>
-            </li>
-          ))}
-          {plan?.unlocated.map((visit) => (
-            <li key={visit.workOrderId}>
-              <span>
-                {visit.title}
-                <small className="ui-sub">{visit.address} — no map coordinates</small>
-              </span>
-            </li>
-          ))}
-        </ol>
-        {plan && plan.stops.length > 1 && (
-          <p className="ui-sub">About {plan.totalKm} km in a straight line.</p>
-        )}
-      </QueryState>
-    </Panel>
-  );
 }
 
 function SchedulePage() {
@@ -115,6 +44,11 @@ function SchedulePage() {
   ];
   const visible = query.data?.filter((a) => !technicianId || a.technician.id === technicianId);
   const routeFor = isTechnician ? undefined : technicianId;
+  // Keep the chosen person listed when the new dates hold none of their visits.
+  const [chosenName, setChosenName] = useState("");
+  if (technicianId && !technicians.some(([id]) => id === technicianId)) {
+    technicians.push([technicianId, chosenName]);
+  }
 
   return (
     <div className="ui-stack">
@@ -131,7 +65,10 @@ function SchedulePage() {
             {!isTechnician && (
               <div className="ui-field">
                 <label htmlFor="tech">Technician</label>
-                <select id="tech" value={technicianId} onChange={(e) => setTechnicianId(e.target.value)}>
+                <select id="tech" value={technicianId} onChange={(e) => {
+                  setTechnicianId(e.target.value);
+                  setChosenName(e.target.selectedOptions[0]?.text ?? "");
+                }}>
                   <option value="">Everyone</option>
                   {technicians.map(([id, name]) => (
                     <option key={id} value={id}>
@@ -169,9 +106,19 @@ function SchedulePage() {
           </ul>
         </QueryState>
       </Panel>
-      {(isTechnician || routeFor) && <RoutePlanner day={day} technicianId={routeFor} />}
+      {(isTechnician || routeFor) && (
+        // A new day or person starts with nothing selected.
+        <RoutePlanner
+          key={`${day}:${routeFor ?? ""}`}
+          day={day}
+          {...range(day, 1)}
+          technicianId={routeFor}
+        />
+      )}
       {!isTechnician && !routeFor && (
-        <p className="ui-sub">Choose a technician to plan their route.</p>
+        <Panel title="Route planning">
+          <p className="ui-state">Choose a technician above to plan their route for the selected day.</p>
+        </Panel>
       )}
     </div>
   );

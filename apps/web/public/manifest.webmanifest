@@ -1,6 +1,6 @@
 {
-  "name": "FieldOps",
-  "short_name": "FieldOps",
+  "name": "SimpliField",
+  "short_name": "SimpliField",
   "description": "Field service management",
   "start_url": "/app/dashboard",
   "display": "standalone",

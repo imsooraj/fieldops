@@ -28,6 +28,10 @@ Paginated lists add `pagination`. Retryable writes accept an `Idempotency-Key` h
 | GET `/me`, `/auth/me` | any | Current user and role |
 | POST `/auth/change-password` | any | Change own password |
 | POST `/auth/reset-password` | public (token) | Set a new password |
+| POST `/auth/forgot-password` | public | Email a reset link; always answers 202 |
+| GET `/auth/config` | public | `{ emailEnabled }` |
+| GET `/notifications/push` | any | VAPID public key, or `null` |
+| PUT, DELETE `/notifications/push/subscription` | any | Register or remove this browser |
 | GET, POST `/invitations`; POST `/invitations/:id/revoke` | A | Invite people |
 | GET `/invitations/accept/:token`; POST `/invitations/accept` | public (token) | Join |
 
@@ -39,10 +43,11 @@ Paginated lists add `pagination`. Retryable writes accept an `Idempotency-Key` h
 | POST `/work-orders` | A D | Create |
 | GET `/work-orders/:id` | all, scoped | Detail with `availableActions` |
 | PATCH `/work-orders/:id` | A D | Edit fields; body includes `version` |
-| POST `/work-orders/:id/{publish,accept,start,pause,resume,complete,cancel,reopen}` | by lifecycle | Optional `reason` |
+| POST `/work-orders/:id/{publish,accept,start,pause,resume,complete,cancel,reopen}` | by lifecycle | Optional `reason`; `accept start pause resume complete` are technician only |
 | PATCH `/work-orders/:id/status` | staff | Same rules, by `nextStatus` |
 | POST `/work-orders/:id/close` | A M | Close an approved job |
 | POST `/work-orders/:id/assignments`; PATCH `…/:assignmentId` | A D | Assign, reassign, reschedule |
+| DELETE `/work-orders/:id/assignments/:assignmentId` | A D | Remove an unaccepted technician; job returns to `CREATED` |
 | GET `/work-orders/:id/audit`, `/audit-history` | A D M | History |
 
 ## Inspections, evidence, reports
@@ -69,8 +74,9 @@ Paginated lists add `pagination`. Retryable writes accept an `Idempotency-Key` h
 | GET, POST, PATCH `/customers`, `/sites`, `/assets` | A D M read, A D write | `?search`, `?warranty=expiring\|expired` |
 | POST, DELETE `/customers/:id/contacts` | A D | Contacts |
 | GET `/schedule?from&to&technicianId` | staff | Assignments (technicians see their own) |
-| GET `/schedule/route-plan?from&to&technicianId` | staff | Suggested visit order |
+| GET `/schedule/route-plan?from&to&technicianId` | staff | Visit order, legs, totals. `status`: `ok`, `no-visits`, `no-locations`, `missing-base`. `source`: `road` or `straight-line` with `fallbackReason`. Appointment order is never broken |
 | GET `/technicians/availability?start&end` | A D M | Availability, conflicts, skills |
+| GET `/technicians/directory?start&end&page&pageSize` | A D M | Paged availability: `search status skills requiredSkills teamId noConflicts sort technicianId`; returns `summary` counts and skill list |
 | GET, POST, PATCH `/maintenance-plans` | A D M | Recurring maintenance |
 | GET `/inventory-items`, `/inventory-items/low-stock`, `…/:id/transactions` | staff | Stock and ledger |
 | POST `/inventory-items`, `…/:id/receive`, `…/:id/adjust` | A M | Manage stock |

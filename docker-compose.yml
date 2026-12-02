@@ -47,6 +47,20 @@ services:
       TRUST_PROXY: "1"
       # Plain-HTTP localhost only. Remove when served over HTTPS.
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # Optional integrations; empty values leave them switched off.
+      SMTP_URL: ${SMTP_URL:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_SECURE: ${SMTP_SECURE:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      EXPOSE_ONE_TIME_LINKS: ${EXPOSE_ONE_TIME_LINKS:-}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      ROUTING_URL: ${ROUTING_URL:-}
+      ROUTING_PROFILE: ${ROUTING_PROFILE:-}
     volumes:
       - fieldops_uploads:/app/apps/api/uploads
     depends_on:
@@ -74,11 +88,31 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
+      args:
+        VITE_GOOGLE_MAPS_API_KEY: ${VITE_GOOGLE_MAPS_API_KEY:-}
     restart: unless-stopped
     ports:
       - "8080:80"
     depends_on:
       - api
+
+  # Optional local mail catcher: docker compose --profile mail up -d mailpit
+  mailpit:
+    profiles: [mail]
+    image: axllent/mailpit
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+
+  # Optional self-hosted road routing. Prepare map data first (docs/DEPLOYMENT.md).
+  osrm:
+    profiles: [routing]
+    image: ghcr.io/project-osrm/osrm-backend
+    command: osrm-routed --algorithm mld /data/region.osrm
+    volumes:
+      - ./osrm-data:/data
+    ports:
+      - "127.0.0.1:5001:5000"
 
   # Optional S3-compatible storage: docker compose --profile s3 up minio
   minio:

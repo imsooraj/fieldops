@@ -16,6 +16,7 @@ import type {
   ReorderChecklistItemsInput,
   ListChecklistTemplatesQuery,
 } from "../validators/checklist-templates.validator.js";
+import { LIMITS_NUMBER_ONLY } from "../validators/checklist-templates.validator.js";
 
 // ======================================================
 // CREATE TEMPLATE
@@ -511,8 +512,8 @@ export async function createChecklistTemplateVersion({
                 isRequired: item.isRequired,
                 isSafetyCritical: item.isSafetyCritical,
                 sortOrder: item.sortOrder,
-                minValue: item.minValue,
-                maxValue: item.maxValue,
+                minValue: item.responseType === "NUMBER" ? item.minValue : null,
+                maxValue: item.responseType === "NUMBER" ? item.maxValue : null,
                 options:
                   item.options === null
                     ? Prisma.DbNull
@@ -622,7 +623,7 @@ export async function updateChecklistItem({
           id: itemId,
           templateId,
         },
-        select: { id: true },
+        select: { id: true, responseType: true, minValue: true, maxValue: true },
       });
 
       if (!existingItem) {
@@ -630,6 +631,30 @@ export async function updateChecklistItem({
           "Checklist item not found",
           404,
           "CHECKLIST_ITEM_NOT_FOUND"
+        );
+      }
+
+      const responseType = input.responseType ?? existingItem.responseType;
+      const numeric = responseType === "NUMBER";
+
+      if (!numeric && (input.minValue != null || input.maxValue != null)) {
+        throw new AppError(LIMITS_NUMBER_ONLY, 400, "INVALID_CHECKLIST_LIMITS");
+      }
+
+      // Limits stored under an earlier type are never brought back.
+      const kept = existingItem.responseType === "NUMBER" ? existingItem : null;
+      const minValue = numeric
+        ? input.minValue !== undefined ? input.minValue : (kept?.minValue ?? null)
+        : null;
+      const maxValue = numeric
+        ? input.maxValue !== undefined ? input.maxValue : (kept?.maxValue ?? null)
+        : null;
+
+      if (minValue !== null && maxValue !== null && minValue > maxValue) {
+        throw new AppError(
+          "Maximum value must be greater than or equal to minimum value",
+          400,
+          "INVALID_CHECKLIST_LIMITS"
         );
       }
 
@@ -654,13 +679,8 @@ export async function updateChecklistItem({
           isSafetyCritical: input.isSafetyCritical,
         }),
 
-        ...(input.minValue !== undefined && {
-          minValue: input.minValue,
-        }),
-
-        ...(input.maxValue !== undefined && {
-          maxValue: input.maxValue,
-        }),
+        minValue,
+        maxValue,
       };
 
       if (input.options !== undefined) {

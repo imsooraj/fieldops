@@ -23,7 +23,7 @@ async function main(): Promise<void> {
   const env = { ...process.env, DATABASE_URL: url.toString() };
 
   execSync("npx prisma migrate deploy --config prisma7.config.ts", { env, stdio: "inherit" });
-  execSync("npm run seed -w @fieldops/api", { env, stdio: "ignore" });
+  execSync("npm run seed -w @simplifield/api", { env, stdio: "ignore" });
 }
 
 main().catch((error) => {

@@ -133,6 +133,9 @@ function availableActions(
   const actions: Record<string, boolean> = {
     publish: status === "DRAFT" && can("CREATED"),
     assign: isDispatch && (status === "CREATED" || status === "REOPENED"),
+    // Open to dispatch only until the technician accepts.
+    reassign: isDispatch && status === "ASSIGNED",
+    unassign: isDispatch && status === "ASSIGNED",
     accept: can("ACCEPTED"),
     start: !resuming && can("IN_PROGRESS"),
     resume: resuming && can("IN_PROGRESS"),

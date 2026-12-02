@@ -1,15 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import Button from "../../../components/ui/Button";
 import FormDialog from "../../../components/ui/FormDialog";
+import { placeFrom } from "../../../components/ui/google-maps";
+import MapButton from "../../../components/ui/MapDialog";
 import { Badge, PageHeader, Panel, QueryState } from "../../../components/ui/Page";
 import { api } from "../../../lib/api-client";
 import { formatDate } from "../../../lib/format";
 import { useApiMutation } from "../../../lib/useApiMutation";
 import { useCurrentUser } from "../../auth/hooks/useCurrentUser";
 import { directoryApi, type WorkOrderSummary } from "../api/directory-api";
+import WarrantyDate from "../components/WarrantyDate";
 import * as forms from "../forms";
 
 const useCanEdit = () => {
@@ -41,7 +44,7 @@ function History({ title, items }: { title: string; items: WorkOrderSummary[] })
   );
 }
 
-function Facts({ entries }: { entries: [string, string | null | undefined][] }) {
+function Facts({ entries }: { entries: [string, ReactNode][] }) {
   return (
     <Panel>
       <dl className="ui-details">
@@ -213,11 +216,23 @@ export function SiteDetailPage() {
                 </Link>
               }
               actions={
-                canEdit && (
-                  <Button variant="secondary" onClick={() => setEditing(true)}>
-                    Edit
-                  </Button>
-                )
+                <>
+                  <MapButton
+                    title={`Map: ${site.name}`}
+                    places={[
+                      placeFrom(
+                        `${site.name}, ${site.address}, ${site.city}`,
+                        site,
+                        [site.address, site.city, site.state, site.country].filter(Boolean).join(", ")
+                      ),
+                    ]}
+                  />
+                  {canEdit && (
+                    <Button variant="secondary" onClick={() => setEditing(true)}>
+                      Edit
+                    </Button>
+                  )}
+                </>
               }
             />
             <Facts
@@ -304,7 +319,7 @@ export function AssetDetailPage() {
                 ["Model", asset.model],
                 ["Installed", formatDate(asset.installedAt)],
                 ["Warranty provider", asset.warrantyProvider],
-                ["Warranty expires", formatDate(asset.warrantyExpiresAt)],
+                ["Warranty expires", <WarrantyDate key="warranty" value={asset.warrantyExpiresAt} />],
                 ["Maintenance notes", asset.maintenanceDetails?.notes],
               ]}
             />

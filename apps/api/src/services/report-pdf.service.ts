@@ -1,14 +1,57 @@
-import PDFDocument from "pdfkit";
-
 import { prisma } from "../config/database.js";
 import { ROLES } from "../constants/roles.js";
 import { AppError } from "../errors/app-error.js";
 import { storage } from "../storage/storage.js";
 import type { AuthContext } from "../types/auth.types.js";
+import { renderServiceReport, type ReportData, type Tone } from "../utils/report-pdf-layout.js";
 import { assertWorkOrderAccess } from "../utils/scope.js";
 
-const formatDate = (value?: Date | null) =>
-  value ? `${value.toISOString().slice(0, 16).replace("T", " ")} UTC` : "-";
+// Dates use the organization's time zone (Settings); UTC when none is set.
+function dateFormatter(timeZone?: string) {
+  const build = (zone: string) =>
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: zone,
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZoneName: "short",
+    });
+  let format: Intl.DateTimeFormat;
+
+  try {
+    format = build(timeZone || "UTC");
+  } catch {
+    format = build("UTC");
+  }
+
+  return (value?: Date | null) => (value ? format.format(value) : "-");
+}
+
+function answer(
+  type: string,
+  response: unknown
+): { result: string; tone: Tone } {
+  if (response === null || response === undefined || response === "") {
+    return { result: type === "PHOTO" ? "Not provided" : "-", tone: "plain" };
+  }
+  if (type === "PHOTO") return { result: "Photo attached", tone: "plain" };
+  if (type === "YES_NO") {
+    // "No" is not necessarily a failure, so neither answer is coloured red.
+    return { result: response === true || response === "true" ? "Yes" : "No", tone: "plain" };
+  }
+  if (type === "PASS_FAIL") {
+    const value = String(response).toUpperCase();
+    return value === "PASS"
+      ? { result: "Pass", tone: "good" }
+      : value === "FAIL"
+        ? { result: "Fail", tone: "bad" }
+        : { result: value, tone: "plain" };
+  }
+
+  return { result: String(response), tone: "plain" };
+}
 
 export async function buildServiceReportPdf(auth: AuthContext, workOrderId: string) {
   await assertWorkOrderAccess(auth, workOrderId);
@@ -16,7 +59,7 @@ export async function buildServiceReportPdf(auth: AuthContext, workOrderId: stri
   const workOrder = await prisma.workOrder.findUniqueOrThrow({
     where: { id: workOrderId },
     include: {
-      site: { include: { customer: true } },
+      site: { include: { customer: { include: { organization: true } } } },
       asset: true,
       serviceReports: {
         orderBy: { version: "desc" },
@@ -34,6 +77,7 @@ export async function buildServiceReportPdf(auth: AuthContext, workOrderId: stri
       inventoryTransactions: {
         where: { type: { in: ["CONSUMED", "RETURNED"] } },
         include: { inventoryItem: true },
+        orderBy: { createdAt: "asc" },
       },
     },
   });
@@ -51,88 +95,81 @@ export async function buildServiceReportPdf(auth: AuthContext, workOrderId: stri
     throw new AppError("This report is not available yet", 403, "REPORT_NOT_APPROVED");
   }
 
-  const signatures = await Promise.all(
-    report.signatures.map(async (signature) => ({
-      ...signature,
-      image: await storage().get(signature.storageKey),
-    }))
-  );
+  const { organization } = workOrder.site.customer;
+  const settings = organization.settings as { timezone?: string } | null;
+  const formatDate = dateFormatter(settings?.timezone);
+  const rework = report.reviews.some((review) => review.decision === "REWORK");
 
-  const doc = new PDFDocument({ margin: 50, size: "A4" });
-  const heading = (text: string) => doc.moveDown().fontSize(13).text(text).moveDown(0.3).fontSize(10);
-  const line = (label: string, value: string) => doc.text(`${label}: ${value}`);
+  const data: ReportData = {
+    organizationName: organization.name,
+    reference: workOrder.id,
+    title: workOrder.title,
+    version: report.version,
+    status: approved
+      ? { label: "Approved", tone: "good" }
+      : rework
+        ? { label: "Rework requested", tone: "bad" }
+        : { label: "Awaiting approval", tone: "warn" },
+    generatedAt: formatDate(new Date()),
+    details: [
+      ["Customer", workOrder.site.customer.name],
+      ["Technician", report.technician.name],
+      ["Site", workOrder.site.name],
+      ["Address", `${workOrder.site.address}, ${workOrder.site.city}`],
+      ["Asset", workOrder.asset?.name ?? "-"],
+      ["Serial no.", workOrder.asset?.serialNumber ?? "-"],
+      ["Completed", formatDate(workOrder.completedAt)],
+      ["Submitted", formatDate(report.submittedAt)],
+      ["Work order", workOrder.id],
+    ],
+    narrative: (
+      [
+        ["Work summary", report.notes],
+        ["Diagnosis", report.diagnosis],
+        ["Corrective action", report.correctiveAction],
+      ] as const
+    ).filter((entry): entry is [(typeof entry)[0], string] => Boolean(entry[1])),
+    inspections: workOrder.inspections.map((inspection) => ({
+      name: `${inspection.template.name} (v${inspection.templateVersion})`,
+      rows: [...inspection.template.items]
+        .sort((a, b) => a.sortOrder - b.sortOrder)
+        .map((item) => {
+          const result = inspection.results.find((r) => r.checklistItemId === item.id);
 
-  doc.fontSize(20).text("FieldOps Service Report").fontSize(10).fillColor("#555");
-  doc.text(`Report version ${report.version} - ${approved ? "Approved" : "Awaiting approval"}`);
-  doc.fillColor("#000");
+          return {
+            question: item.question,
+            ...answer(item.responseType, result?.response),
+            notes: result?.notes || "-",
+          };
+        }),
+      escalation: inspection.escalationNote,
+    })),
+    parts: workOrder.inventoryTransactions.map((entry) => ({
+      name: entry.inventoryItem.name,
+      sku: entry.inventoryItem.sku,
+      type: entry.type === "RETURNED" ? "Returned" : "Used",
+      quantity: `${entry.quantity.toString()} ${entry.inventoryItem.unit}`,
+    })),
+    signatures: await Promise.all(
+      report.signatures.map(async (signature) => ({
+        name: signature.signerName,
+        role: signature.signerRole,
+        signedAt: formatDate(signature.signedAt),
+        image: await storage().get(signature.storageKey),
+      }))
+    ),
+    reviews: report.reviews.map((review) => ({
+      decision: review.decision === "APPROVED" ? "Approved" : "Rework",
+      tone: review.decision === "APPROVED" ? "good" : "bad",
+      reviewer: review.reviewer.name,
+      date: formatDate(review.reviewedAt),
+      // Review comments are internal quality notes.
+      comments: auth.role === ROLES.CUSTOMER ? null : review.comments,
+    })),
+  };
 
-  heading("Job");
-  line("Title", workOrder.title);
-  line("Reference", workOrder.id);
-  line("Customer", workOrder.site.customer.name);
-  line("Site", `${workOrder.site.name}, ${workOrder.site.address}, ${workOrder.site.city}`);
-  line(
-    "Asset",
-    workOrder.asset
-      ? `${workOrder.asset.name} (${workOrder.asset.serialNumber ?? "no serial"})`
-      : "-"
-  );
-  line("Technician", report.technician.name);
-  line("Completed", formatDate(workOrder.completedAt));
-  line("Submitted", formatDate(report.submittedAt));
-
-  heading("Work summary");
-  doc.text(report.notes);
-
-  if (report.diagnosis) {
-    heading("Diagnosis");
-    doc.text(report.diagnosis);
-  }
-
-  if (report.correctiveAction) {
-    heading("Corrective action");
-    doc.text(report.correctiveAction);
-  }
-
-  for (const inspection of workOrder.inspections) {
-    heading(`Inspection: ${inspection.template.name} (v${inspection.templateVersion})`);
-
-    for (const item of [...inspection.template.items].sort((a, b) => a.sortOrder - b.sortOrder)) {
-      const result = inspection.results.find((r) => r.checklistItemId === item.id);
-      const answer =
-        item.responseType === "PHOTO"
-          ? result?.response ? "Photo attached" : "-"
-          : String(result?.response ?? "-");
-      line(item.question, result?.notes ? `${answer} (${result.notes})` : answer);
-    }
-
-    if (inspection.escalationNote) line("Safety escalation", inspection.escalationNote);
-  }
-
-  if (workOrder.inventoryTransactions.length > 0) {
-    heading("Parts used");
-    for (const entry of workOrder.inventoryTransactions) {
-      const sign = entry.type === "RETURNED" ? "returned " : "";
-      line(entry.inventoryItem.name, `${sign}${entry.quantity.toString()} ${entry.inventoryItem.unit}`);
-    }
-  }
-
-  for (const signature of signatures) {
-    heading(`Signed by ${signature.signerName} (${signature.signerRole})`);
-    doc.image(signature.image, { fit: [220, 80] });
-    doc.text(formatDate(signature.signedAt));
-  }
-
-  for (const review of report.reviews) {
-    heading("Review");
-    line("Decision", review.decision);
-    line("Reviewer", review.reviewer.name);
-    line("Date", formatDate(review.reviewedAt));
-    // Review comments are internal quality notes.
-    if (review.comments && auth.role !== ROLES.CUSTOMER) line("Comments", review.comments);
-  }
-
-  doc.end();
-
-  return { document: doc, fileName: `service-report-${workOrder.id.slice(0, 8)}.pdf` };
+  return {
+    document: renderServiceReport(data),
+    fileName: `service-report-${workOrder.id.slice(0, 8)}.pdf`,
+  };
 }

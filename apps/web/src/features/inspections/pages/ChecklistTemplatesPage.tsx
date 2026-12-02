@@ -7,9 +7,10 @@ import FormDialog from "../../../components/ui/FormDialog";
 import { Badge, Modal, PageHeader, Panel, QueryState, DataTable } from "../../../components/ui/Page";
 import { api } from "../../../lib/api-client";
 import { formatLabel } from "../../../lib/format";
-import { optional, optionalNumber, required } from "../../../lib/form-schemas";
+import { optional, required } from "../../../lib/form-schemas";
 import { useApiMutation } from "../../../lib/useApiMutation";
 import { useCurrentUser } from "../../auth/hooks/useCurrentUser";
+import { itemFields, itemSchema } from "../item-form";
 
 type Template = {
   id: string;
@@ -29,15 +30,6 @@ type Item = {
   minValue: number | null;
   maxValue: number | null;
 };
-
-const itemSchema = z.object({
-  question: required("Question", 3),
-  responseType: z.enum(["YES_NO", "PASS_FAIL", "TEXT", "NUMBER", "PHOTO"]),
-  isRequired: z.boolean(),
-  isSafetyCritical: z.boolean(),
-  minValue: optionalNumber,
-  maxValue: optionalNumber,
-});
 
 const templateSchema = z.object({
   templateCode: z
@@ -107,8 +99,8 @@ function TemplateEditor(props: { templateId: string; canEdit: boolean; onClose: 
                       {formatLabel(item.responseType)}
                       {item.isRequired && " · required"}
                       {item.isSafetyCritical && " · safety critical"}
-                      {item.minValue != null && ` · min ${item.minValue}`}
-                      {item.maxValue != null && ` · max ${item.maxValue}`}
+                      {item.responseType === "NUMBER" && item.minValue != null && ` · min ${item.minValue}`}
+                      {item.responseType === "NUMBER" && item.maxValue != null && ` · max ${item.maxValue}`}
                     </small>
                   </span>
                   {editable && (
@@ -153,22 +145,7 @@ function TemplateEditor(props: { templateId: string; canEdit: boolean; onClose: 
             {adding && (
               <FormDialog
                 title="Add question"
-                fields={[
-                  { name: "question", label: "Question" },
-                  {
-                    name: "responseType",
-                    label: "Response type",
-                    type: "select",
-                    options: ["YES_NO", "PASS_FAIL", "TEXT", "NUMBER", "PHOTO"].map((value) => ({
-                      value,
-                      label: formatLabel(value),
-                    })),
-                  },
-                  { name: "isRequired", label: "Required", type: "checkbox" },
-                  { name: "isSafetyCritical", label: "Safety critical", type: "checkbox" },
-                  { name: "minValue", label: "Minimum (numbers)", type: "number" },
-                  { name: "maxValue", label: "Maximum (numbers)", type: "number" },
-                ]}
+                fields={itemFields}
                 schema={itemSchema}
                 defaultValues={{ responseType: "YES_NO", isRequired: true, isSafetyCritical: false }}
                 pending={addItem.isPending}

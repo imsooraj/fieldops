@@ -14,6 +14,10 @@ export const acceptInvitationSchema = z.object({
   password,
 });
 
+export const forgotPasswordSchema = z.object({
+  email: z.string().trim().toLowerCase().email().max(254),
+});
+
 export const resetPasswordSchema = z.object({
   token: z.string().min(32).max(128),
   password,

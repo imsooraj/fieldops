@@ -13,6 +13,7 @@ export interface InvitationDTO {
   email: string;
   role: InvitationRole;
   expiresAt: string;
+  emailSent: boolean;
   // Present when the server has no email delivery configured.
   acceptUrl: string | null;
 }

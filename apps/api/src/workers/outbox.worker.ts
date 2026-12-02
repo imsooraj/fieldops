@@ -2,6 +2,7 @@
 import { prisma } from "../config/database.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { createNotification } from "../services/notifications.service.js";
+import { sendPushForNotification } from "../services/push.service.js";
 
 const MAX_ATTEMPTS = 5;
 const BATCH_SIZE = 10;
@@ -170,6 +171,11 @@ async function processOutboxEvent(eventId: string): Promise<void> {
 
     // Transaction has committed. Now notify the API process.
     await publishNotificationEvent(createdNotification);
+
+    // Best effort: a push problem must not requeue a saved notification.
+    await sendPushForNotification(createdNotification.id).catch((error) => {
+      console.error(`Web push failed: ${createdNotification.id}`, error);
+    });
 
     console.log(`Outbox event processed: ${eventId}`);
   } catch (error) {

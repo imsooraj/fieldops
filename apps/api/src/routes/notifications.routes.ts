@@ -8,6 +8,11 @@ import {
   markNotificationAsReadController,
   markAllNotificationsAsReadController,
 } from "../controllers/notifications.controller.js";
+import {
+  deletePushSubscriptionController,
+  pushConfigController,
+  savePushSubscriptionController,
+} from "../controllers/push.controller.js";
 
 const notificationsRouter = Router();
 
@@ -31,5 +36,10 @@ notificationsRouter.patch(
   "/:notificationId/read",
   markNotificationAsReadController
 );
+
+// Web Push subscriptions for this browser.
+notificationsRouter.get("/push", pushConfigController);
+notificationsRouter.put("/push/subscription", savePushSubscriptionController);
+notificationsRouter.delete("/push/subscription", deletePushSubscriptionController);
 
 export default notificationsRouter;

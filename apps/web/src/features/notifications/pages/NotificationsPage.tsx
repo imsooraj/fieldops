@@ -6,6 +6,7 @@ import { PageHeader, Pagination, Panel, QueryState } from "../../../components/u
 import { apiRequest } from "../../../lib/api-client";
 import { formatDateTime, formatLabel } from "../../../lib/format";
 import { useApiMutation } from "../../../lib/useApiMutation";
+import PushSettings from "../components/PushSettings";
 import { useNotifications } from "../hooks/useNotifications";
 
 function NotificationsPage() {
@@ -20,30 +21,34 @@ function NotificationsPage() {
     mutationFn: () => apiRequest("/api/v1/notifications/read-all", { method: "PATCH" }),
     invalidate: ["notifications"],
   });
+  const unread = query.data?.unreadCount ?? 0;
 
   return (
-    <div className="ui-stack">
+    <div className="ui-stack ui-narrow">
       <PageHeader
         eyebrow="Inbox"
         title="Notifications"
+        description={query.data ? (unread ? `${unread} unread` : "You are all caught up.") : undefined}
         actions={
-          <Button
-            variant="secondary"
-            disabled={!query.data?.unreadCount}
-            onClick={() => markAll.mutate()}
-          >
+          <Button variant="secondary" disabled={!unread} onClick={() => markAll.mutate()}>
             Mark all as read
           </Button>
         }
       />
       <Panel>
+        <PushSettings />
+      </Panel>
+      <Panel>
         <QueryState query={query}>
           {query.data?.data.length === 0 && <p className="ui-state">No notifications yet.</p>}
-          <ul className="ui-list">
+          <ul className="ui-list ui-inbox">
             {query.data?.data.map((item) => (
-              <li key={item.id}>
-                <span style={{ fontWeight: item.readAt ? 400 : 700 }}>
-                  {item.payload.message ?? formatLabel(item.type)}
+              <li key={item.id} className={item.readAt ? undefined : "is-unread"}>
+                <span>
+                  {!item.readAt && <span className="ui-sr-only">Unread: </span>}
+                  <span className="ui-inbox-message">
+                    {item.payload.message ?? formatLabel(item.type)}
+                  </span>
                   <small className="ui-sub">
                     {formatLabel(item.type)} · {formatDateTime(item.createdAt)}
                   </small>

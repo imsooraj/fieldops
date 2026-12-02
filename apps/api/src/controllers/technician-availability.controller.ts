@@ -9,6 +9,10 @@ import { getTechnicianAvailability } from "../services/technician-availability.s
 import {
   technicianAvailabilityQuerySchema,
 } from "../validators/technician-availability.validator.js";
+import { getTechnicianDirectory } from "../services/technician-directory.service.js";
+import { handle } from "../utils/handler.js";
+import { getAuth } from "../utils/http.js";
+import { technicianDirectoryQuerySchema } from "../validators/technician-availability.validator.js";
 
 export async function getTechnicianAvailabilityController(
   req: Request,
@@ -63,3 +67,11 @@ export async function getTechnicianAvailabilityController(
     next(error);
   }
 }
+
+
+export const getTechnicianDirectoryController = handle(async (req, res) => {
+  const query = technicianDirectoryQuerySchema.parse(req.query);
+  const result = await getTechnicianDirectory(getAuth(res).organizationId, query);
+
+  res.json({ success: true, ...result });
+});

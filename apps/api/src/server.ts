@@ -12,7 +12,7 @@ const startServer = async (): Promise<void> => {
     await startPostgresEventListener();
 
     const server = app.listen(PORT, () => {
-      console.log(`FieldOps API running on http://localhost:${PORT}`);
+      console.log(`SimpliField API running on http://localhost:${PORT}`);
     });
 
     server.on("error", (error) => {
@@ -20,7 +20,7 @@ const startServer = async (): Promise<void> => {
     });
 
     const shutdown = async (signal: string): Promise<void> => {
-      console.log(`${signal} received. Shutting down FieldOps API...`);
+      console.log(`${signal} received. Shutting down SimpliField API...`);
 
       try {
         await new Promise<void>((resolve, reject) => {
@@ -37,7 +37,7 @@ const startServer = async (): Promise<void> => {
         await stopPostgresEventListener();
         await prisma.$disconnect();
 
-        console.log("FieldOps API shut down successfully.");
+        console.log("SimpliField API shut down successfully.");
         process.exit(0);
       } catch (error) {
         console.error("Error during server shutdown:", error);
@@ -53,7 +53,7 @@ const startServer = async (): Promise<void> => {
       void shutdown("SIGTERM");
     });
   } catch (error) {
-    console.error("Failed to start FieldOps API:", error);
+    console.error("Failed to start SimpliField API:", error);
     process.exitCode = 1;
   }
 };

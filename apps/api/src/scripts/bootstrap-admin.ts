@@ -72,12 +72,12 @@ async function bootstrapAdmin(): Promise<void> {
       };
     });
 
-    console.log("FieldOps bootstrap completed successfully!");
+    console.log("SimpliField bootstrap completed successfully!");
     console.log("Organization:", result.organization.name);
     console.log("Admin:", result.user.email);
     console.log("Role:", result.membership.role);
   } catch (error) {
-    console.error("FieldOps bootstrap failed:", error);
+    console.error("SimpliField bootstrap failed:", error);
     process.exitCode = 1;
   } finally {
     await prisma.$disconnect();

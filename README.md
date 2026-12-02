@@ -1,4 +1,6 @@
-# FieldOps
+# SimpliField
+
+**Field Operations, Made Simple.**
 
 A field service management platform for companies that maintain equipment at customer sites.
 It covers the whole job: request, dispatch, execution, inspection, evidence, service report,
@@ -46,6 +48,22 @@ npm run dev:web      # http://localhost:5173
 
 **The worker is required** for notifications, overdue and SLA alerts and recurring maintenance.
 
+### Optional integrations
+
+Each one stays off until configured in `.env` (see `.env.example`). Restart the API and worker
+after changing it.
+
+| Feature | Settings | Without it |
+| --- | --- | --- |
+| Invitation and password-reset email | `SMTP_URL` or `SMTP_HOST`, `EMAIL_FROM` | Administrators copy one-time links |
+| Web Push notifications | `VAPID_*` (`npm run vapid:generate -w @simplifield/api`) | In-app notifications only |
+| Road-based route planning | `ROUTING_URL` (OSRM-compatible) | Straight-line estimate |
+
+Maps are Google Maps. Without a key, the route plan and "View map" use Google's embedded view.
+For the interactive route map (numbered stops, highlighting), put a key with the **Maps JavaScript
+API** and **Maps Embed API** enabled in `apps/web/.env.local` as `VITE_GOOGLE_MAPS_API_KEY`, then
+restart the web server.
+
 ### Demo accounts
 
 `npm run db:seed` creates these accounts with the password in `FIELDOPS_TEST_PASSWORD`.
@@ -59,7 +77,7 @@ Accounts that already exist keep their current password.
 | Technician | technician@fieldops.local, priya.nair@fieldops.local, arjun.menon@fieldops.local, fatima.ali@fieldops.local |
 | Customer portal | customer@fieldops.local |
 
-To start empty instead, run `npm run bootstrap-admin -w @fieldops/api`.
+To start empty instead, run `npm run bootstrap-admin -w @simplifield/api`.
 
 ## Checks
 

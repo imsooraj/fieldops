@@ -193,6 +193,10 @@ async function createInventoryStockNotification(
     });
 
     const notificationPayload: Prisma.InputJsonObject = {
+      message:
+        eventType === "INVENTORY_LOW_STOCK"
+          ? `Low stock: ${input.name} (${input.currentStock} ${input.unit} left)`
+          : `Stock restored: ${input.name} (${input.currentStock} ${input.unit})`,
       inventoryItemId: input.inventoryItemId,
       sku: input.sku,
       name: input.name,

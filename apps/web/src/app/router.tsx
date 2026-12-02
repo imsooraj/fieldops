@@ -32,6 +32,8 @@ const AssetsPage = named(lists, "AssetsPage");
 const CustomerDetailPage = named(details, "CustomerDetailPage");
 const SiteDetailPage = named(details, "SiteDetailPage");
 const AssetDetailPage = named(details, "AssetDetailPage");
+const AnalyticsPage = lazy(() => import("../features/analytics/pages/AnalyticsPage"));
+const ImageViewPage = lazy(() => import("../features/gallery/pages/ImageViewPage"));
 const NewWorkOrderPage = lazy(() => import("../features/work-orders/pages/NewWorkOrderPage"));
 const WorkOrderDetailsPage = lazy(() => import("../features/work-orders/pages/WorkOrderDetailsPage"));
 const DispatchBoardPage = lazy(() => import("../features/dispatch/pages/DispatchBoardPage"));
@@ -40,7 +42,6 @@ const ReviewQueuePage = lazy(() => import("../features/reviews/pages/ReviewQueue
 const MaintenancePage = lazy(() => import("../features/maintenance/pages/MaintenancePage"));
 const ChecklistTemplatesPage = lazy(() => import("../features/inspections/pages/ChecklistTemplatesPage"));
 const InventoryPage = lazy(() => import("../features/inventory/pages/InventoryPage"));
-const AnalyticsPage = lazy(() => import("../features/analytics/pages/AnalyticsPage"));
 const UsersAdminPage = lazy(() => import("../features/users/pages/UsersAdminPage"));
 const SettingsPage = lazy(() => import("../features/settings/pages/SettingsPage"));
 const NotificationsPage = lazy(() => import("../features/notifications/pages/NotificationsPage"));
@@ -58,6 +59,9 @@ function AppRouter() {
           <Route path="/reset-password" element={<ResetPasswordPage />} />
 
           <Route element={<ProtectedRoute />}>
+            {/* Full-screen, outside the app shell. */}
+            <Route path="/app/gallery/:id" element={<ImageViewPage />} />
+
             <Route path="/app" element={<DashboardLayout />}>
               <Route index element={<Navigate to="dashboard" replace />} />
               <Route path="dashboard" element={<DashboardPage />} />

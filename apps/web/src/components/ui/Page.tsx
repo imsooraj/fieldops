@@ -149,7 +149,12 @@ export function Pagination(props: {
 }
 
 // Native <dialog> provides focus trapping and Escape to close.
-export function Modal(props: { title: string; onClose: () => void; children: ReactNode }) {
+export function Modal(props: {
+  title: string;
+  className?: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -158,7 +163,12 @@ export function Modal(props: { title: string; onClose: () => void; children: Rea
   }, []);
 
   return (
-    <dialog ref={ref} className="ui-modal" onClose={props.onClose} aria-label={props.title}>
+    <dialog
+      ref={ref}
+      className={`ui-modal ${props.className ?? ""}`}
+      onClose={props.onClose}
+      aria-label={props.title}
+    >
       <div className="ui-panel-header">
         <h2>{props.title}</h2>
         <button type="button" className="ui-button" onClick={props.onClose} aria-label="Close">

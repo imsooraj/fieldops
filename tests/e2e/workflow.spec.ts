@@ -49,10 +49,9 @@ test.describe.serial("dispatcher to supervisor journey", () => {
     await page.getByLabel("Scheduled start").fill(local(start));
     await page.getByLabel("Scheduled end").fill(local(new Date(start.getTime() + 3_600_000)));
 
-    const technician = page.locator("#dispatch-technician");
-    await expect(technician).toBeEnabled();
-    const option = technician.locator("option", { hasText: "FieldOps Technician — Available" });
-    await technician.selectOption((await option.getAttribute("value"))!);
+    await page.getByLabel("Search technicians by name, email or skill").fill("SimpliField Tech");
+    await page.getByRole("button", { name: "Select SimpliField Technician" }).click();
+    await expect(page.getByRole("button", { name: "Assign work order" })).toBeEnabled();
     await page.screenshot({ path: `${SHOTS}/dispatch.png`, fullPage: true });
 
     const assigned = page.waitForResponse((r) => r.url().endsWith("/assignments"));
@@ -122,6 +121,14 @@ test.describe.serial("dispatcher to supervisor journey", () => {
     await expect(page.getByRole("link", { name: TITLE })).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/review-queue.png`, fullPage: true });
     await page.getByRole("link", { name: TITLE }).click();
+
+    await page.getByRole("button", { name: "View PDF" }).click();
+    const preview = page.getByRole("dialog", { name: "Service report preview" });
+    await expect(preview.getByRole("button", { name: "Download PDF" })).toBeVisible();
+    // Headless browsers may have no PDF viewer; either way the page does not change.
+    await expect(preview.locator("iframe, .ui-state")).toBeVisible();
+    await preview.getByRole("button", { name: "Close", exact: true }).last().click();
+    await expect(preview).toBeHidden();
 
     await page.getByRole("button", { name: "Approve report" }).click();
     await page.getByRole("button", { name: "Close work order" }).click();
@@ -196,4 +203,90 @@ test("an action taken offline is queued and synced on reconnect", async ({ page,
   await context.setOffline(false);
   await expect(page.getByText("1 offline change synced")).toBeVisible();
   await expect(page.getByRole("button", { name: "Start work" })).toBeVisible();
+});
+
+test("dispatcher assigns from the job without selecting it again", async ({ page }) => {
+  await signIn(page, "dispatcher");
+  await page.goto("/app/work-orders");
+  await page.getByRole("link", { name: "Fire panel quarterly test" }).click();
+  await expect(page.getByRole("heading", { name: "Fire panel quarterly test" })).toBeVisible();
+  const jobUrl = page.url();
+
+  await page.getByRole("button", { name: "Assign technician" }).click();
+  const dialog = page.getByRole("dialog", { name: "Assign technician" });
+  await expect(dialog.getByText("Fire panel quarterly test")).toBeVisible();
+  // The booked time is carried over.
+  await expect(dialog.getByLabel("Visit starts")).not.toHaveValue("");
+  await expect(dialog.getByLabel("Visit ends")).not.toHaveValue("");
+
+  await dialog.getByRole("radio", { disabled: false }).first().check();
+  await dialog.getByRole("button", { name: /^Assign / }).click();
+
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText("assigned", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Assign technician" })).toBeHidden();
+  expect(page.url()).toBe(jobUrl);
+});
+
+test("dispatcher corrects a wrong assignment from the job", async ({ page }) => {
+  await signIn(page, "dispatcher");
+  await page.goto("/app/work-orders");
+  // Assigned by the previous test and not yet accepted.
+  await page.getByRole("link", { name: "Fire panel quarterly test" }).click();
+
+  await page.getByRole("button", { name: "Reassign / reschedule" }).click();
+  const dialog = page.getByRole("dialog", { name: "Reassign / reschedule" });
+  await expect(dialog.getByText("Currently assigned")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Save changes" }).or(dialog.getByRole("button", { name: "Save new time" }))).toBeDisabled();
+
+  await dialog.getByRole("radio", { checked: false, disabled: false }).first().check();
+  await dialog.getByRole("button", { name: /^Reassign to / }).click();
+  await expect(dialog).toBeHidden();
+
+  await page.getByRole("button", { name: "Remove technician" }).click();
+  const confirm = page.getByRole("dialog", { name: "Remove technician" });
+  await confirm.getByRole("button", { name: "Remove technician" }).click();
+  await expect(confirm).toBeHidden();
+
+  await expect(page.getByText("created", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Assign technician" })).toBeVisible();
+});
+
+test("an administrator is not offered the technician's steps", async ({ page }) => {
+  await signIn(page, "admin");
+  await page.goto("/app/work-orders");
+  await page.getByRole("link", { name: "Marine Drive AC annual service" }).click();
+  await expect(page.getByRole("button", { name: "Reassign / reschedule" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Accept job" })).toHaveCount(0);
+});
+
+test("route plan shows Google Maps beside the ordered stops", async ({ page }) => {
+  // Nothing is sent to Google from tests.
+  await page.route(/google\.com|googleapis\.com/, (route) => route.fulfill({ body: "map" }));
+  await signIn(page, "priya.nair");
+  await page.goto("/app/schedule");
+  const route = page.getByRole("region", { name: "Route plan" });
+
+  // Priya has a visit today in the seeded data.
+  await expect(route.getByText("Straight-line estimate", { exact: true })).toBeVisible();
+  await expect(route.getByText("do not follow roads or account for traffic")).toBeVisible();
+  const map = route.locator("iframe.route-map");
+  await expect(map).toHaveAttribute("src", /maps\.google\.com\/maps\?saddr=/);
+  await expect(route.getByText("not the length of this path")).toBeVisible();
+
+  // Choosing a stop shows it on the map; choosing it again restores the route.
+  const stop = route.getByRole("button", { name: /Stop 1:/ });
+  await stop.click();
+  await expect(map).toHaveAttribute("src", /maps\?q=/);
+  await stop.click();
+  await expect(map).toHaveAttribute("src", /saddr=/);
+});
+
+test("an expired warranty is marked on the asset page too", async ({ page }) => {
+  await signIn(page, "admin");
+  await page.goto("/app/assets");
+  await page.getByLabel("Warranty").selectOption("expired");
+  await page.getByRole("link", { name: "Rooftop AC Unit" }).first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "Rooftop AC Unit" })).toBeVisible();
+  await expect(page.getByText("expired", { exact: true })).toBeVisible();
 });

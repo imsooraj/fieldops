@@ -1,5 +1,6 @@
 import * as accounts from "../services/accounts.service.js";
 import * as admin from "../services/admin.service.js";
+import { isEmailConfigured } from "../services/email.service.js";
 import { createSession, revokeSession } from "../services/sessions.service.js";
 import * as schema from "../validators/admin.validator.js";
 import { handle } from "../utils/handler.js";
@@ -41,6 +42,22 @@ export const acceptInvitationController = handle(async (req, res) => {
   ok(res, await accounts.acceptInvitation(input), "Invitation accepted", 201);
 });
 
+// Public: tells the sign-in screens whether email links are available.
+export const authConfigController = handle(async (_req, res) => {
+  ok(res, { emailEnabled: isEmailConfigured() });
+});
+
+export const forgotPasswordController = handle(async (req, res) => {
+  const { email } = schema.forgotPasswordSchema.parse(req.body);
+
+  // Not awaited: response time must not reveal whether the account exists.
+  void accounts.requestPasswordReset(email).catch((error) => {
+    console.error("Password reset request failed:", error);
+  });
+
+  ok(res, null, "If that email has an account, a reset link is on its way.", 202);
+});
+
 export const resetPasswordController = handle(async (req, res) => {
   const input = schema.resetPasswordSchema.parse(req.body);
   await accounts.resetPassword(input.token, input.password);
@@ -65,7 +82,7 @@ export const issuePasswordResetController = handle(async (req, res) => {
     auth.userId,
     uuidParam(req, "userId")
   );
-  ok(res, result, "Password reset created", 201);
+  ok(res, result, result.emailSent ? "Password reset email sent" : "Password reset created", 201);
 });
 
 // ---------------- Members and invitations ----------------

@@ -65,8 +65,8 @@ function LoginPage() {
       <section className="login-brand-panel">
         <div className="login-brand-content">
           <div className="login-brand">
-            <div className="login-brand-icon">F</div>
-            <span>FieldOps</span>
+            <div className="login-brand-icon">S</div>
+            <span>SimpliField</span>
           </div>
 
           <div className="login-brand-message">
@@ -97,8 +97,8 @@ function LoginPage() {
       <section className="login-form-panel">
         <div className="login-form-container">
           <div className="login-mobile-brand">
-            <div className="login-brand-icon">F</div>
-            <span>FieldOps</span>
+            <div className="login-brand-icon">S</div>
+            <span>SimpliField</span>
           </div>
 
           <div className="login-heading">
@@ -197,8 +197,8 @@ function LoginPage() {
         </div>
 
         <footer className="login-footer">
-          <span>© {new Date().getFullYear()} FieldOps</span>
-          <span>Field operations, simplified.</span>
+          <span>© {new Date().getFullYear()} SimpliField</span>
+          <span>Field Operations, Made Simple.</span>
         </footer>
       </section>
     </main>

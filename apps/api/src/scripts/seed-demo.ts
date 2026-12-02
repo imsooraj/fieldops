@@ -36,7 +36,7 @@ async function main(): Promise<void> {
 
   const organization =
     (await prisma.organization.findFirst({ orderBy: { createdAt: "asc" } })) ??
-    (await prisma.organization.create({ data: { name: "FieldOps Demo Organization" } }));
+    (await prisma.organization.create({ data: { name: "SimpliField Demo Organization" } }));
   const organizationId = organization.id;
   const passwordHash = await hashPassword(password);
 
@@ -55,10 +55,10 @@ async function main(): Promise<void> {
     return user;
   }
 
-  const admin = await ensureUser("admin@fieldops.local", "FieldOps Admin", ROLES.ADMIN);
-  const dispatcher = await ensureUser("dispatcher@fieldops.local", "FieldOps Dispatcher", ROLES.DISPATCHER);
-  const manager = await ensureUser("manager@fieldops.local", "FieldOps Manager", ROLES.MANAGER);
-  const demoTechnician = await ensureUser("technician@fieldops.local", "FieldOps Technician", ROLES.TECHNICIAN);
+  const admin = await ensureUser("admin@fieldops.local", "SimpliField Admin", ROLES.ADMIN);
+  const dispatcher = await ensureUser("dispatcher@fieldops.local", "SimpliField Dispatcher", ROLES.DISPATCHER);
+  const manager = await ensureUser("manager@fieldops.local", "SimpliField Manager", ROLES.MANAGER);
+  const demoTechnician = await ensureUser("technician@fieldops.local", "SimpliField Technician", ROLES.TECHNICIAN);
   const priya = await ensureUser("priya.nair@fieldops.local", "Priya Nair", ROLES.TECHNICIAN);
   const arjun = await ensureUser("arjun.menon@fieldops.local", "Arjun Menon", ROLES.TECHNICIAN);
   const fatima = await ensureUser("fatima.ali@fieldops.local", "Fatima Ali", ROLES.TECHNICIAN);

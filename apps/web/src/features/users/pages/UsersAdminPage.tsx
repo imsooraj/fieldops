@@ -93,10 +93,12 @@ function ProfileDialog({ member, onClose }: { member: Member; onClose: () => voi
   );
 }
 
+type ResetResult = { resetUrl: string | null; emailSent: boolean; email: string };
+
 function UsersAdminPage() {
   const { data: user } = useCurrentUser();
   const [profileFor, setProfileFor] = useState<Member | null>(null);
-  const [resetLink, setResetLink] = useState<string | null>(null);
+  const [resetResult, setResetResult] = useState<ResetResult | null>(null);
   const [portalFor, setPortalFor] = useState<Member | null>(null);
   const isAdmin = user?.role === "ADMIN";
   const members = useQuery({
@@ -129,10 +131,8 @@ function UsersAdminPage() {
     success: "Invitation revoked",
   });
   const reset = useApiMutation({
-    mutationFn: (id: string) =>
-      api.post<{ resetUrl: string | null }>(`/users/${id}/password-reset`),
-    onSuccess: (result) =>
-      setResetLink(result.resetUrl ?? "Link delivery is not configured on this server."),
+    mutationFn: (id: string) => api.post<ResetResult>(`/users/${id}/password-reset`),
+    onSuccess: (result) => setResetResult(result),
   });
 
   return (
@@ -286,10 +286,23 @@ function UsersAdminPage() {
           }
         />
       )}
-      {resetLink && (
-        <Modal title="One-time password reset link" onClose={() => setResetLink(null)}>
-          <p className="ui-notice">Share this privately. It expires in one hour.</p>
-          <p style={{ overflowWrap: "anywhere" }}>{resetLink}</p>
+      {resetResult && (
+        <Modal title="Password reset" onClose={() => setResetResult(null)}>
+          {resetResult.emailSent ? (
+            <p className="ui-success">
+              A reset link was emailed to <strong>{resetResult.email}</strong>. It expires in one
+              hour.
+            </p>
+          ) : (
+            <p className="ui-notice">
+              {resetResult.resetUrl
+                ? "No email was sent. Share this link privately; it expires in one hour."
+                : "The email could not be delivered. Check the email settings and try again."}
+            </p>
+          )}
+          {resetResult.resetUrl && (
+            <p style={{ overflowWrap: "anywhere" }}>{resetResult.resetUrl}</p>
+          )}
         </Modal>
       )}
     </div>

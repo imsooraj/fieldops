@@ -3,6 +3,7 @@ import { useEffect } from "react";
 
 import { showToast } from "../../../components/ui/toast";
 import { API_BASE_URL } from "../../../lib/api-client";
+import { currentSubscription, syncPush } from "../push";
 
 // Server-Sent Events: live notifications and work-order changes.
 export function useRealtime(userId?: string) {
@@ -10,6 +11,8 @@ export function useRealtime(userId?: string) {
 
   useEffect(() => {
     if (!userId || typeof EventSource === "undefined") return;
+
+    void syncPush().catch(() => undefined);
 
     const source = new EventSource(`${API_BASE_URL}/api/v1/events`, { withCredentials: true });
     const refresh = (...keys: string[]) =>
@@ -25,12 +28,15 @@ export function useRealtime(userId?: string) {
       showToast(message, "info");
 
       if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.hidden) {
-        new Notification("FieldOps", { body: message, icon: "/favicon.svg" });
+        // With a push subscription the service worker shows this instead.
+        void currentSubscription().then((subscription) => {
+          if (!subscription) new Notification("SimpliField", { body: message, icon: "/favicon.svg" });
+        });
       }
     });
 
     source.addEventListener("work-order", () =>
-      refresh("work-orders", "dashboard-summary", "dispatch", "reviews", "schedule", "audit")
+      refresh("work-orders", "dashboard-summary", "dispatch", "reviews", "schedule", "route-plan", "audit")
     );
 
     return () => source.close();

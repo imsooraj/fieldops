@@ -150,15 +150,16 @@ function WorkOrderFileUpload({
   }
 
   return (
-    <section>
+    <section className="upload">
       <h3>Upload evidence</h3>
 
       <p>
         Upload photos showing the condition of the equipment
-        or completed maintenance work.
+        or completed maintenance work. JPEG, PNG, WebP or PDF, up to 10 MB each.
       </p>
 
       <input
+        className="upload-input"
         type="file"
         accept="image/jpeg,image/png,image/webp,application/pdf"
         aria-label="Choose photos or documents"
@@ -168,7 +169,7 @@ function WorkOrderFileUpload({
       />
 
       {validationError && (
-        <p role="alert">
+        <p className="ui-field-error" role="alert">
           {validationError}
         </p>
       )}
@@ -177,15 +178,12 @@ function WorkOrderFileUpload({
         <div>
           <h4>Selected Files ({files.length})</h4>
 
-          <div>
+          <div className="ui-thumbs">
             {files.map((item) => (
-              <div key={item.id}>
+              <div className="ui-thumb" key={item.id}>
                 <img
                   src={item.previewUrl}
                   alt={item.file.name}
-                  width={150}
-                  height={120}
-                  style={{ objectFit: 'cover' }}
                 />
 
                 <p>{item.file.name}</p>
@@ -196,6 +194,7 @@ function WorkOrderFileUpload({
 
                 <button
                   type="button"
+                  className="ui-link"
                   onClick={() => removeFile(item.id)}
                   disabled={uploadMutation.isPending}
                 >
@@ -208,19 +207,20 @@ function WorkOrderFileUpload({
       )}
 
       {uploadMutation.isError && (
-        <p role="alert">
+        <p className="ui-field-error" role="alert">
           {uploadMutation.error.message}
         </p>
       )}
 
       {uploadMutation.isSuccess && (
-        <p role="status">
+        <p className="ui-success" role="status">
           Evidence uploaded successfully!
         </p>
       )}
 
       <button
         type="button"
+        className="ui-button ui-button-primary"
         onClick={handleUpload}
         disabled={
           files.length === 0 ||

@@ -9,9 +9,10 @@ import {
 } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-import { navigationItems, type NavigationIconName } from "../app/navigation";
+import { NAVIGATION_SECTIONS, navigationItems, type NavigationIconName } from "../app/navigation";
 import { Toaster } from "../components/ui/Page";
 import { showToast } from "../components/ui/toast";
+import { forgetPushOnThisDevice } from "../features/notifications/push";
 import { useNotifications } from "../features/notifications/hooks/useNotifications";
 import { useRealtime } from "../features/notifications/hooks/useRealtime";
 import SyncIndicator from "../features/offline/components/SyncIndicator";
@@ -22,12 +23,22 @@ import { logout } from "../features/auth/api/auth-api";
 
 import "./DashboardLayout.css";
 
-const EXTRA_ICONS: Partial<Record<NavigationIconName, string>> = {
+const EXTRA_ICONS: Partial<Record<string, string>> = {
   directory: "M4 21V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v16M17 9h3v12M8 8h5M8 12h5M8 16h5",
   checklist: "M9 6h12M9 12h12M9 18h12M3 6l1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2",
   inventory: "M3 8l9-5 9 5v8l-9 5-9-5V8zM3 8l9 5 9-5M12 13v8",
   chart: "M4 20V10M10 20V4M16 20v-7M22 20H2",
   settings: "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2",
+};
+
+// Pages added later reuse the icon of the group they sit in.
+const OLD_ICON: Partial<Record<string, string>> = {
+  schedule: "dispatch",
+  maintenance: "dispatch",
+  review: "checklist",
+  customers: "directory",
+  sites: "directory",
+  assets: "directory",
 };
 
 // Sessions are rotated while the app stays in use.
@@ -38,7 +49,8 @@ function NavigationIcon({
 }: {
   name: NavigationIconName;
 }) {
-  const path = EXTRA_ICONS[name];
+  const icon = OLD_ICON[name] ?? name;
+  const path = EXTRA_ICONS[icon];
 
   if (path) {
     return (
@@ -48,7 +60,7 @@ function NavigationIcon({
     );
   }
 
-  if (name === "dashboard") {
+  if (icon === "dashboard") {
     return (
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <rect x="3" y="3" width="7" height="7" rx="1.5" />
@@ -59,7 +71,7 @@ function NavigationIcon({
     );
   }
 
-  if (name === "work-orders") {
+  if (icon === "work-orders") {
     return (
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <rect x="4" y="3" width="16" height="18" rx="2" />
@@ -68,7 +80,7 @@ function NavigationIcon({
     );
   }
 
-  if (name === "dispatch") {
+  if (icon === "dispatch") {
     return (
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <rect x="3" y="4" width="18" height="16" rx="2" />
@@ -86,8 +98,20 @@ function NavigationIcon({
   );
 }
 
+const COLLAPSED_KEY = "fieldops_sidebar_collapsed";
+
+// A per-browser convenience; storage can be unavailable.
+function savedCollapsed(): boolean {
+  try {
+    return localStorage.getItem(COLLAPSED_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
 function DashboardLayout() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(savedCollapsed);
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -100,6 +124,7 @@ function DashboardLayout() {
   useEffect(() => {
     const expire = () => {
       queryClient.clear();
+      void forgetPushOnThisDevice().catch(() => undefined);
       showToast("Your session has expired. Please sign in again.", "info");
       navigate("/login", { replace: true });
     };
@@ -126,6 +151,15 @@ function DashboardLayout() {
       navigate("/login", { replace: true });
     },
   });
+
+  const toggleCollapsed = () => {
+    setCollapsed(!collapsed);
+    try {
+      localStorage.setItem(COLLAPSED_KEY, String(!collapsed));
+    } catch {
+      // The choice then lasts only for this visit.
+    }
+  };
 
   const closeSidebar = () => {
     setIsSidebarOpen(false);
@@ -159,7 +193,7 @@ function DashboardLayout() {
   );
 
   return (
-    <div className="dashboard-layout">
+    <div className={`dashboard-layout ${collapsed ? "sidebar-collapsed" : ""}`}>
       {isSidebarOpen && (
         <button
           type="button"
@@ -173,11 +207,11 @@ function DashboardLayout() {
         className={`sidebar ${isSidebarOpen ? "sidebar-open" : ""}`}
       >
         <div className="sidebar-brand">
-          <div className="sidebar-brand-icon">F</div>
+          <div className="sidebar-brand-icon">S</div>
 
-          <div>
-            <h2>FieldOps</h2>
-            <span>Operations workspace</span>
+          <div className="sidebar-brand-text">
+            <h2>SimpliField</h2>
+            <span>Field Operations, Made Simple.</span>
           </div>
 
           <button
@@ -190,26 +224,34 @@ function DashboardLayout() {
           </button>
         </div>
 
-        <div className="sidebar-section-label">WORKSPACE</div>
-
         <nav className="sidebar-nav" aria-label="Main navigation">
-          {visibleNavigationItems.map((item) => (
-            <NavLink
-              key={item.path}
-              to={item.path}
-              end={item.path === "/app/dashboard"}
-              onClick={closeSidebar}
-              className={({ isActive }) =>
-                `sidebar-nav-link ${isActive ? "active" : ""}`
-              }
-            >
-              <span className="sidebar-nav-icon">
-                <NavigationIcon name={item.icon} />
-              </span>
+          {NAVIGATION_SECTIONS.map((section) => {
+            const items = visibleNavigationItems.filter((item) => item.section === section);
+            if (items.length === 0) return null;
+            return (
+              <div className="sidebar-group" key={section} role="group" aria-label={section}>
+                <div className="sidebar-section-label">{section}</div>
+                {items.map((item) => (
+                  <NavLink
+                    key={item.path}
+                    to={item.path}
+                    title={collapsed ? item.label : undefined}
+                    end={item.path === "/app/dashboard"}
+                    onClick={closeSidebar}
+                    className={({ isActive }) =>
+                      `sidebar-nav-link ${isActive ? "active" : ""}`
+                    }
+                  >
+                    <span className="sidebar-nav-icon">
+                      <NavigationIcon name={item.icon} />
+                    </span>
 
-              <span>{item.label}</span>
-            </NavLink>
-          ))}
+                    <span className="sidebar-label">{item.label}</span>
+                  </NavLink>
+                ))}
+              </div>
+            );
+          })}
         </nav>
 
         <div className="sidebar-bottom">
@@ -222,7 +264,19 @@ function DashboardLayout() {
             </div>
           </div>
 
-          <div className="sidebar-version">FieldOps · v1.0</div>
+          <button
+            type="button"
+            className="sidebar-collapse"
+            onClick={toggleCollapsed}
+            aria-pressed={collapsed}
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d={collapsed ? "M13 17l5-5-5-5M6 17l5-5-5-5" : "M11 17l-5-5 5-5M18 17l-5-5 5-5"} />
+            </svg>
+            <span className="sidebar-label">{collapsed ? "Expand sidebar" : "Collapse sidebar"}</span>
+          </button>
+          <div className="sidebar-version">SimpliField · v1.0</div>
         </div>
       </aside>
 
@@ -248,10 +302,10 @@ function DashboardLayout() {
               <span className="breadcrumb-separator">/</span>
               <strong>{currentPage}</strong>
             </div>
+            {user && user.role !== "CUSTOMER" && <GlobalSearch />}
           </div>
 
           <div className="topbar-right">
-            {user && user.role !== "CUSTOMER" && <GlobalSearch />}
             <SyncIndicator />
             <Link
               className="notification-link"

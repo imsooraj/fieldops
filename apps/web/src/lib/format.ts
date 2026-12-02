@@ -19,3 +19,13 @@ export function toLocalInput(value?: string | null): string {
   const d = new Date(value);
   return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
+
+// 95 -> "1 h 35 min"
+export function formatDuration(minutes: number): string {
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  const rest = Math.round(minutes % 60);
+  const parts = [days && `${days} d`, hours && `${hours} h`, rest && `${rest} min`].filter(Boolean);
+
+  return parts.join(" ") || "0 min";
+}

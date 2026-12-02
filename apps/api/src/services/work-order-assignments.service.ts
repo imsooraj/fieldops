@@ -21,6 +21,85 @@ interface AssignWorkOrderServiceInput extends AssignWorkOrderInput {
   actorId: string;
 }
 
+// No job link: the removed technician can no longer open it.
+async function notifyRemoved(tx: Prisma.TransactionClient, userId: string, title: string) {
+  await createOutboxEvent(tx, {
+    eventType: "WORK_ORDER_UNASSIGNED",
+    payload: {
+      userId,
+      notificationType: "WORK_ORDER_UNASSIGNED",
+      notificationPayload: { message: `You are no longer assigned to: ${title}` },
+    },
+  });
+}
+
+// Takes back an assignment that has not been accepted; the job returns to CREATED.
+export async function removeWorkOrderAssignment(input: {
+  workOrderId: string;
+  assignmentId: string;
+  organizationId: string;
+  actorId: string;
+}) {
+  const { workOrderId, assignmentId, organizationId, actorId } = input;
+
+  return prisma.$transaction(async (tx) => {
+    const workOrder = await tx.workOrder.findFirst({
+      where: { id: workOrderId, site: { customer: { organizationId } } },
+      select: { id: true, title: true, status: true },
+    });
+
+    if (!workOrder) {
+      throw new AppError("Work order not found", 404, "WORK_ORDER_NOT_FOUND");
+    }
+
+    const assignment = await tx.assignment.findFirst({
+      where: { id: assignmentId, workOrderId, unassignedAt: null },
+      include: { technician: { select: { name: true } } },
+    });
+
+    if (!assignment) {
+      throw new AppError("Active assignment not found", 404, "ASSIGNMENT_NOT_FOUND");
+    }
+
+    // Compare-and-set, so this cannot undo an acceptance made at the same moment.
+    const updated = await tx.workOrder.updateMany({
+      where: { id: workOrderId, status: WorkOrderStatus.ASSIGNED },
+      data: { status: WorkOrderStatus.CREATED, version: { increment: 1 } },
+    });
+
+    if (updated.count !== 1) {
+      throw new AppError(
+        "A technician can only be removed before accepting the job",
+        409,
+        "WORK_ORDER_NOT_EDITABLE"
+      );
+    }
+
+    await tx.assignment.update({
+      where: { id: assignmentId },
+      data: { unassignedAt: new Date(), status: "UNASSIGNED" },
+    });
+    await createAuditLog(tx, {
+      organizationId,
+      actorId,
+      workOrderId,
+      action: "WORK_ORDER_UNASSIGNED",
+      entityType: "ASSIGNMENT",
+      entityId: assignmentId,
+      metadata: {
+        technicianId: assignment.technicianId,
+        technicianName: assignment.technician.name,
+        previousStatus: WorkOrderStatus.ASSIGNED,
+        newStatus: WorkOrderStatus.CREATED,
+      },
+    });
+    await broadcastWorkOrderChange(tx, organizationId, workOrderId);
+    await notifyRemoved(tx, assignment.technicianId, workOrder.title);
+
+    return { workOrder: { id: workOrder.id, status: WorkOrderStatus.CREATED } };
+  });
+}
+
 interface UpdateWorkOrderAssignmentServiceInput
   extends UpdateWorkOrderAssignmentInput {
   workOrderId: string;
@@ -354,6 +433,7 @@ export async function updateWorkOrderAssignment(
       technicianId: requestedTechnicianId,
       scheduledStart: requestedStart,
       scheduledEnd: requestedEnd,
+      expectedStatus,
     } = input;
 
     return await prisma.$transaction(async (tx) => {
@@ -379,6 +459,15 @@ export async function updateWorkOrderAssignment(
           "Work order not found",
           404,
           "WORK_ORDER_NOT_FOUND"
+        );
+      }
+
+      // The caller may require that nothing happened since they looked.
+      if (expectedStatus && workOrder.status !== expectedStatus) {
+        throw new AppError(
+          "The job has moved on, for example the technician accepted it. Refresh and check.",
+          409,
+          "WORK_ORDER_CONCURRENT_UPDATE"
         );
       }
 
@@ -422,8 +511,12 @@ export async function updateWorkOrderAssignment(
         );
       }
 
-      // 4. Never modify an in-progress assignment.
-      if (currentAssignment.status === "IN_PROGRESS") {
+      // 4. Never modify work that is being done. A job on hold keeps the
+      // IN_PROGRESS assignment status, but nobody is working on it.
+      if (
+        currentAssignment.status === "IN_PROGRESS" &&
+        workOrder.status !== WorkOrderStatus.ON_HOLD
+      ) {
         throw new AppError(
           "An in-progress assignment cannot be reassigned or rescheduled",
           409,
@@ -571,6 +664,7 @@ export async function updateWorkOrderAssignment(
           },
           data: {
             unassignedAt: new Date(),
+            status: "UNASSIGNED",
           },
         });
 
@@ -659,6 +753,8 @@ export async function updateWorkOrderAssignment(
           scheduledEnd: nextEnd,
           ...(isReassignment && {
             status: WorkOrderStatus.ASSIGNED,
+            holdReason: null,
+            version: { increment: 1 },
           }),
         },
       });
@@ -700,8 +796,10 @@ export async function updateWorkOrderAssignment(
 
       await broadcastWorkOrderChange(tx, organizationId, workOrderId);
 
-      // 12. Notify the new technician when reassignment happens.
+      // 12. Tell both technicians when reassignment happens.
       if (isReassignment) {
+        await notifyRemoved(tx, currentAssignment.technicianId, workOrder.title);
+
         await createOutboxEvent(tx, {
           eventType: "WORK_ORDER_REASSIGNED",
           payload: {

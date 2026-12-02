@@ -9,6 +9,21 @@ const responseTypes = [
   "PHOTO",
 ] as const;
 
+export const LIMITS_NUMBER_ONLY = "Minimum and maximum apply only to Number questions";
+
+type Limits = { responseType?: string; minValue?: number | null; maxValue?: number | null };
+
+// Null or absent is accepted for every type; an actual limit only for NUMBER.
+function limitsMatchType(data: Limits, context: z.RefinementCtx) {
+  if (!data.responseType || data.responseType === "NUMBER") return;
+
+  for (const field of ["minValue", "maxValue"] as const) {
+    if (data[field] != null) {
+      context.addIssue({ code: "custom", path: [field], message: LIMITS_NUMBER_ONLY });
+    }
+  }
+}
+
 export const createChecklistTemplateSchema = z.object({
   templateCode: z
     .string()
@@ -54,7 +69,8 @@ export const addChecklistItemSchema = z
       message: "Maximum value must be greater than or equal to minimum value",
       path: ["maxValue"],
     }
-  );
+  )
+  .superRefine(limitsMatchType);
 
 export const updateChecklistItemSchema = z
   .object({
@@ -86,7 +102,8 @@ export const updateChecklistItemSchema = z
       message: "Maximum value must be greater than or equal to minimum value",
       path: ["maxValue"],
     }
-  );
+  )
+  .superRefine(limitsMatchType);
 
 export const reorderChecklistItemsSchema = z
   .object({

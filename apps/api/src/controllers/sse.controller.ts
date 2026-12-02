@@ -49,7 +49,7 @@ export function establishSseConnection(
     // Tell the browser that the connection is established
     res.write(
       `event: connected\ndata: ${JSON.stringify({
-        message: "FieldOps real-time connection established",
+        message: "SimpliField real-time connection established",
       })}\n\n`
     );
 

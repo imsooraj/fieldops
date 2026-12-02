@@ -454,3 +454,331 @@ describe("account lifecycle", () => {
     await users.otherTechnician.get("/api/v1/me").expect(401);
   });
 });
+
+describe("changing who does a job", () => {
+  const visit = (day: number) => ({
+    scheduledStart: `2030-03-${day}T09:00:00.000Z`,
+    scheduledEnd: `2030-03-${day}T10:00:00.000Z`,
+  });
+  let url = "";
+  let replacementId = "";
+  let replacement: Agent;
+
+  beforeAll(async () => {
+    const created = await createUser("replacement@a.test", "TECHNICIAN", ids.org!);
+    replacementId = created.user.id;
+    replacement = created.agent;
+  });
+
+  const activeAssignment = async () =>
+    prisma.assignment.findFirstOrThrow({
+      where: { workOrderId: url.split("/").pop()!, unassignedAt: null },
+    });
+
+  async function assignedJob(title: string, day: number) {
+    const created = await users.dispatcher
+      .post("/api/v1/work-orders")
+      .send({ siteId: ids.site, title })
+      .expect(201);
+    url = `/api/v1/work-orders/${created.body.data.id}`;
+    await users.dispatcher
+      .post(`${url}/assignments`)
+      .send({ technicianId: ids.technician, ...visit(day) })
+      .expect(201);
+
+    return activeAssignment();
+  }
+
+  const messagesFor = async (userId: string) => {
+    await processPendingOutboxEvents();
+    const rows = await prisma.notification.findMany({ where: { userId } });
+    return JSON.stringify(rows.map((row) => row.payload));
+  };
+
+  it("does not let an administrator act as the technician", async () => {
+    await assignedJob("Admin cannot accept", 10);
+
+    const detail = await users.admin.get(url).expect(200);
+    expect(detail.body.data.availableActions).toEqual(
+      expect.arrayContaining(["reassign", "unassign"])
+    );
+    expect(detail.body.data.availableActions).not.toContain("accept");
+    await users.admin.post(`${url}/accept`).expect(403);
+    await users.admin.patch(`${url}/status`).send({ nextStatus: "ACCEPTED" }).expect(403);
+  });
+
+  it("ignores the job being moved when checking availability", async () => {
+    await assignedJob("Availability", 11);
+    const query = `start=${visit(11).scheduledStart}&end=${visit(11).scheduledEnd}`;
+    const stateOf = async (extra: string) => {
+      const response = await users.dispatcher
+        .get(`/api/v1/technicians/availability?${query}${extra}`)
+        .expect(200);
+      return response.body.data.find((t: { id: string }) => t.id === ids.technician);
+    };
+    const jobId = url.split("/").pop();
+
+    expect((await stateOf("")).conflicts.map((c: { workOrderId: string }) => c.workOrderId)).toContain(jobId);
+    expect(
+      (await stateOf(`&excludeWorkOrderId=${jobId}`)).conflicts.map((c: { workOrderId: string }) => c.workOrderId)
+    ).not.toContain(jobId);
+  });
+
+  it("removes a technician before acceptance and tells them", async () => {
+    const assignment = await assignedJob("Assigned by mistake", 12);
+    const target = `${url}/assignments/${assignment.id}`;
+
+    await users.technician.delete(target).expect(403);
+    await users.manager.delete(target).expect(403);
+    await users.outsider.delete(target).expect(404);
+    await users.dispatcher.delete(target).expect(200);
+    await users.dispatcher.delete(target).expect(404);
+
+    const detail = await users.dispatcher.get(url).expect(200);
+    expect(detail.body.data.status).toBe("CREATED");
+    expect(detail.body.data.availableActions).toContain("assign");
+    expect(detail.body.data.scheduledStart).toBe(visit(12).scheduledStart);
+    await users.technician.get(url).expect(404);
+    expect(await messagesFor(ids.technician!)).toContain(
+      "You are no longer assigned to: Assigned by mistake"
+    );
+  });
+
+  it("refuses to remove or silently reschedule once accepted", async () => {
+    const assignment = await assignedJob("Already accepted", 13);
+    await users.technician.post(`${url}/accept`).expect(200);
+
+    const detail = await users.dispatcher.get(url).expect(200);
+    expect(detail.body.data.availableActions).not.toContain("reassign");
+    expect(detail.body.data.availableActions).not.toContain("unassign");
+    await users.dispatcher.delete(`${url}/assignments/${assignment.id}`).expect(409);
+    await users.dispatcher
+      .patch(`${url}/assignments/${assignment.id}`)
+      .send({ technicianId: replacementId, ...visit(14), expectedStatus: "ASSIGNED" })
+      .expect(409);
+  });
+
+  it("reassigns a job that is on hold", async () => {
+    // A clean slate: an on-hold job blocks its technician for other visits.
+    await prisma.assignment.updateMany({
+      where: { unassignedAt: null },
+      data: { unassignedAt: new Date(), status: "UNASSIGNED" },
+    });
+    const assignment = await assignedJob("Waiting for a part", 15);
+    await users.technician.post(`${url}/accept`).expect(200);
+    await users.technician.post(`${url}/start`).expect(200);
+    const target = `${url}/assignments/${assignment.id}`;
+
+    // Work in progress is still protected.
+    await users.dispatcher.patch(target).send({ technicianId: replacementId }).expect(409);
+
+    await users.technician.post(`${url}/pause`).send({ reason: "Part on order" }).expect(200);
+    await users.dispatcher.patch(target).send({ technicianId: replacementId }).expect(200);
+
+    const detail = await replacement.get(url).expect(200);
+    expect(detail.body.data.status).toBe("ASSIGNED");
+    expect(detail.body.data.holdReason).toBeNull();
+    expect(detail.body.data.availableActions).toContain("accept");
+    expect(await messagesFor(ids.technician!)).toContain(
+      "You are no longer assigned to: Waiting for a part"
+    );
+    await replacement.post(`${url}/accept`).expect(200);
+  });
+});
+
+describe("technician directory", () => {
+  const range = "start=2031-05-05T09:00:00.000Z&end=2031-05-05T10:00:00.000Z";
+  const get = (extra = "") => users.dispatcher.get(`/api/v1/technicians/directory?${range}${extra}`);
+  const names = (body: { data: { name: string }[] }) => body.data.map((t) => t.name);
+  let teamId = "";
+
+  beforeAll(async () => {
+    const team = await prisma.team.create({ data: { organizationId: ids.org!, name: "North" } });
+    teamId = team.id;
+
+    for (let i = 1; i <= 25; i += 1) {
+      const name = `Dir Tech ${String(i).padStart(2, "0")}`;
+      await prisma.user.create({
+        data: {
+          name,
+          email: `dir.tech.${i}@directory.test`,
+          passwordHash: "unused",
+          memberships: {
+            create: { organizationId: ids.org!, role: "TECHNICIAN", teamId: i <= 3 ? teamId : null },
+          },
+          technicianProfile: {
+            create: { skills: i <= 2 ? ["Plumbing", "HVAC"] : i <= 5 ? ["HVAC"] : [] },
+          },
+        },
+      });
+    }
+  });
+
+  it("pages on the server and keeps counts consistent", async () => {
+    const first = await get("&search=dir.tech&sort=name").expect(200);
+    expect(first.body.data).toHaveLength(20);
+    expect(first.body.pagination).toEqual({ page: 1, pageSize: 20, total: 25, totalPages: 2 });
+    expect(first.body.summary.AVAILABLE).toBe(25);
+
+    const last = await get("&search=dir.tech&sort=name&page=9").expect(200);
+    expect(last.body.pagination.page).toBe(2);
+    expect(names(last.body)).toEqual(
+      ["21", "22", "23", "24", "25"].map((n) => `Dir Tech ${n}`)
+    );
+  });
+
+  it("combines search, skill, team and status filters", async () => {
+    expect((await get("&search=plumb").expect(200)).body.pagination.total).toBe(2);
+    expect((await get("&skills=hvac,plumbing").expect(200)).body.pagination.total).toBe(2);
+    const inTeam = await get(`&teamId=${teamId}&skills=HVAC&noConflicts=true`).expect(200);
+    expect(inTeam.body.pagination.total).toBe(3);
+
+    const busy = await get(`&teamId=${teamId}&status=BUSY`).expect(200);
+    expect(busy.body.pagination.total).toBe(0);
+    // Summary ignores the status filter so it can still be switched.
+    expect(busy.body.summary.AVAILABLE).toBe(3);
+  });
+
+  it("ranks by the skills a job needs", async () => {
+    const response = await get("&search=dir.tech&requiredSkills=Plumbing&sort=skills").expect(200);
+    expect(names(response.body).slice(0, 2)).toEqual(["Dir Tech 01", "Dir Tech 02"]);
+  });
+
+  it("agrees with the existing availability calculation", async () => {
+    const all = await users.dispatcher.get(`/api/v1/technicians/availability?${range}`).expect(200);
+    const directory = await get("&pageSize=100").expect(200);
+    const state = (list: { id: string; availability: string }[]) =>
+      Object.fromEntries(list.map((t) => [t.id, t.availability]));
+
+    expect(state(directory.body.data)).toEqual(state(all.body.data));
+    expect(all.body.data[0]).not.toHaveProperty("assignments");
+  });
+
+  it("is limited to the office of the same organization", async () => {
+    await users.technician.get(`/api/v1/technicians/directory?${range}`).expect(403);
+    const other = await users.outsider.get(`/api/v1/technicians/directory?${range}`).expect(200);
+    expect(other.body.pagination.total).toBe(0);
+    await get("&pageSize=1000").expect(400);
+  });
+});
+
+describe("route plan", () => {
+  const day = "from=2032-04-04T00:00:00.000Z&to=2032-04-05T00:00:00.000Z";
+  let technicianId = "";
+  let agent: Agent;
+
+  const plan = async (extra = "") =>
+    (await users.dispatcher.get(`/api/v1/schedule/route-plan?${day}&technicianId=${technicianId}${extra}`).expect(200))
+      .body.data;
+
+  async function visit(title: string, hour: number, latitude: number | null, longitude: number | null) {
+    const { customerId } = await prisma.site.findUniqueOrThrow({ where: { id: ids.site! } });
+    const site = await prisma.site.create({
+      data: { customerId, name: `${title} site`, address: "1 Road", city: "Kochi", country: "India", latitude, longitude },
+    });
+    const created = await users.dispatcher.post("/api/v1/work-orders").send({ siteId: site.id, title }).expect(201);
+    await users.dispatcher
+      .post(`/api/v1/work-orders/${created.body.data.id}/assignments`)
+      .send({ technicianId, scheduledStart: `2032-04-04T${hour}:00:00.000Z`, scheduledEnd: `2032-04-04T${hour}:45:00.000Z` })
+      .expect(201);
+  }
+
+  beforeAll(async () => {
+    const created = await createUser("router@a.test", "TECHNICIAN", ids.org!);
+    technicianId = created.user.id;
+    agent = created.agent;
+  });
+
+  it("reports an empty day and rejects people who are not technicians", async () => {
+    expect((await plan()).status).toBe("no-visits");
+    await users.dispatcher
+      .get(`/api/v1/schedule/route-plan?${day}&technicianId=${ids.manager}`)
+      .expect(404);
+    await users.outsider
+      .get(`/api/v1/schedule/route-plan?${day}&technicianId=${technicianId}`)
+      .expect(404);
+  });
+
+  it("refuses to plan without a base but still lists the visits", async () => {
+    // The far site is booked first, so a purely shortest order would be wrong.
+    await visit("Far first", 10, 10, 76.9);
+    await visit("Near later", 12, 10, 76.1);
+    await visit("No coordinates", 14, null, null);
+
+    const result = await plan();
+    expect(result.status).toBe("missing-base");
+    expect(result.source).toBeNull();
+    expect(result.totalKm).toBeNull();
+    expect(result.stops.map((s: { title: string }) => s.title)).toEqual(["Far first", "Near later"]);
+    expect(result.unlocated).toMatchObject([{ title: "No coordinates", problem: "missing" }]);
+    expect(result.unlocated[0].siteId).toBeDefined();
+  });
+
+  it("keeps appointment order and says a shorter one exists", async () => {
+    await prisma.technicianProfile.upsert({
+      where: { userId: technicianId },
+      create: { userId: technicianId, baseLatitude: 10, baseLongitude: 76 },
+      update: { baseLatitude: 10, baseLongitude: 76 },
+    });
+
+    const result = await plan();
+    expect(result).toMatchObject({
+      status: "ok",
+      source: "straight-line",
+      fallbackReason: "not-configured",
+      totalMinutes: null,
+      orderLimitedByAppointments: true,
+    });
+    expect(result.stops.map((s: { title: string }) => s.title)).toEqual(["Far first", "Near later"]);
+    expect(result.stops[0]).toMatchObject({ customerName: "Acme", priority: "MEDIUM" });
+
+    // The technician sees their own route without naming themselves.
+    const own = await agent.get(`/api/v1/schedule/route-plan?${day}`).expect(200);
+    expect(own.body.data.stops).toHaveLength(2);
+  });
+});
+
+describe("checklist numeric limits", () => {
+  let base = "";
+  const add = (body: object) =>
+    users.manager.post(`${base}/items`).send({ question: "Reading", ...body });
+
+  beforeAll(async () => {
+    const created = await users.manager
+      .post("/api/v1/checklist-templates")
+      .send({ templateCode: "LIMITS", name: "Limit rules" })
+      .expect(201);
+    base = `/api/v1/checklist-templates/${created.body.data.id}`;
+  });
+
+  it("accepts limits only on number questions, in order", async () => {
+    await add({ responseType: "NUMBER" }).expect(201);
+    await add({ responseType: "NUMBER", minValue: -5 }).expect(201);
+    await add({ responseType: "NUMBER", maxValue: 0 }).expect(201);
+    await add({ responseType: "NUMBER", minValue: 4, maxValue: 4 }).expect(201);
+    await add({ responseType: "NUMBER", minValue: 5, maxValue: 4 }).expect(400);
+    await add({ responseType: "NUMBER", minValue: "5" }).expect(400);
+    await add({ responseType: "TEXT", minValue: 1 }).expect(400);
+    await add({ responseType: "PHOTO", maxValue: 0 }).expect(400);
+    await add({ responseType: "YES_NO", minValue: null, maxValue: null }).expect(201);
+  });
+
+  it("applies the same rules to partial updates", async () => {
+    const created = await add({ responseType: "NUMBER", minValue: 1, maxValue: 10 }).expect(201);
+    const url = `${base}/items/${created.body.data.id}`;
+
+    await users.manager.patch(url).send({ minValue: 11 }).expect(400);
+    const kept = await users.manager.patch(url).send({ question: "Pressure" }).expect(200);
+    expect(kept.body.data).toMatchObject({ minValue: 1, maxValue: 10 });
+
+    await users.manager.patch(url).send({ responseType: "TEXT", minValue: 2 }).expect(400);
+    const text = await users.manager.patch(url).send({ responseType: "TEXT" }).expect(200);
+    expect(text.body.data).toMatchObject({ minValue: null, maxValue: null });
+    await users.manager.patch(url).send({ maxValue: 3 }).expect(400);
+
+    // Stale limits are not restored when it becomes a number again.
+    await prisma.checklistItem.update({ where: { id: created.body.data.id }, data: { minValue: 99 } });
+    const again = await users.manager.patch(url).send({ responseType: "NUMBER" }).expect(200);
+    expect(again.body.data).toMatchObject({ minValue: null, maxValue: null });
+  });
+});

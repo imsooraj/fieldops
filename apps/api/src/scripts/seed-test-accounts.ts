@@ -4,22 +4,22 @@ import { hashPassword } from "../utils/password.js";
 
 const TEST_ACCOUNTS: Array<{ name: string; email: string; role: Role }> = [
   {
-    name: "FieldOps Admin",
+    name: "SimpliField Admin",
     email: "admin@fieldops.local",
     role: ROLES.ADMIN,
   },
   {
-    name: "FieldOps Dispatcher",
+    name: "SimpliField Dispatcher",
     email: "dispatcher@fieldops.local",
     role: ROLES.DISPATCHER,
   },
   {
-    name: "FieldOps Manager",
+    name: "SimpliField Manager",
     email: "manager@fieldops.local",
     role: ROLES.MANAGER,
   },
   {
-    name: "FieldOps Technician",
+    name: "SimpliField Technician",
     email: "technician@fieldops.local",
     role: ROLES.TECHNICIAN,
   },
@@ -102,7 +102,7 @@ async function seedTestAccounts(): Promise<void> {
       ),
     );
 
-    console.log(`Created ${createdAccounts.length} FieldOps test accounts.`);
+    console.log(`Created ${createdAccounts.length} SimpliField test accounts.`);
     console.log(`Organization: ${organization.name} (${organization.id})`);
     console.table(
       createdAccounts.map((account) => ({
@@ -113,7 +113,7 @@ async function seedTestAccounts(): Promise<void> {
     );
     console.log("Password: supplied through FIELDOPS_TEST_PASSWORD (not printed).");
   } catch (error) {
-    console.error("Failed to seed FieldOps test accounts:", error);
+    console.error("Failed to seed SimpliField test accounts:", error);
     throw error;
   } finally {
     await prisma.$disconnect();

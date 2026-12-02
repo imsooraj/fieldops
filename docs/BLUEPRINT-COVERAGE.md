@@ -15,7 +15,7 @@
 | 3.9 Notifications, realtime, overdue and SLA alerts, analytics | outbox worker, `jobs/monitoring.job.ts`, `features/analytics` |
 | 3.10 Users, roles, settings, access control, history | `admin.service.ts`, `features/users`, `features/settings` |
 | Advanced: recurring maintenance | `maintenance.service.ts`, `features/maintenance` |
-| Advanced: route planning | `utils/route-planner.ts`, Schedule page |
+| Advanced: route planning | `services/routing.service.ts`, `utils/route-planner.ts`, Schedule page |
 | Advanced: customer self-service | `portal.service.ts`, `features/portal` |
 | Advanced: PDF reports | `report-pdf.service.ts` |
 | Advanced: warranty tracking | asset fields, Assets page filter, warranty alert job |
@@ -50,10 +50,10 @@ Browser support for installation and storage varies; only Chromium has been test
 
 ## Known limitations
 
-- No email provider: invitation and password-reset links are handed to the administrator, and
-  "forgot password" means asking an administrator.
-- Browser notifications appear only while the app is open (no Web Push).
-- Route planning uses straight-line distance, not roads.
+- Email is sent once with no retry queue or bounce handling; it has been tested against a local
+  SMTP server, not a hosted provider.
+- Web Push has not been verified with a real browser vendor push service or on a phone.
+- Road routing ignores live traffic and booked time windows, and handles up to 25 stops.
 - The S3 storage driver and the MinIO compose profile have not been exercised against a server.
 - Realtime uses Server-Sent Events rather than Socket.IO.
 - Web and API types are declared separately; there is no shared `packages/contracts`.
@@ -63,7 +63,7 @@ Browser support for installation and storage varies; only Chromium has been test
 
 ## Roadmap
 
-Email delivery, Web Push, offline photo upload, road-based routing, shared contract types,
+Email retries and bounce handling, offline photo upload, time-window routing, shared contract types,
 and a deployment pipeline for the chosen host.
 
 ## Resume claims

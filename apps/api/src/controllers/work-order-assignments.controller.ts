@@ -10,6 +10,9 @@ import {
   assignWorkOrderSchema,
   updateWorkOrderAssignmentSchema,
 } from "../validators/work-order-assignments.validator.js";
+import { handle } from "../utils/handler.js";
+import { getAuth, ok, uuidParam } from "../utils/http.js";
+import { removeWorkOrderAssignment } from "../services/work-order-assignments.service.js";
 
 export async function assignWorkOrderController(
   req: Request,
@@ -129,3 +132,16 @@ export async function updateWorkOrderAssignmentController(
     next(error);
   }
 }
+
+
+export const removeWorkOrderAssignmentController = handle(async (req, res) => {
+  const auth = getAuth(res);
+  const result = await removeWorkOrderAssignment({
+    workOrderId: uuidParam(req, "workOrderId"),
+    assignmentId: uuidParam(req, "assignmentId"),
+    organizationId: auth.organizationId,
+    actorId: auth.userId,
+  });
+
+  ok(res, result, "Technician removed");
+});

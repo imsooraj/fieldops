@@ -40,3 +40,6 @@ blob-report/
 fieldops-*.sql
 
 docs/demo/
+
+# Downloaded map data for self-hosted routing
+osrm-data/

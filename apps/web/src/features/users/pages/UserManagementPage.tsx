@@ -5,6 +5,8 @@ import { directoryApi } from "../../directory/api/directory-api";
 
 import Button from "../../../components/ui/Button";
 import { useCreateInvitation } from "../hooks/useCreateInvitation";
+import { api } from "../../../lib/api-client";
+import { formatDateTime } from "../../../lib/format";
 
 import type { InvitationRole } from "../types/user";
 
@@ -55,6 +57,12 @@ function UserManagementPage() {
   });
 
   const invitationMutation = useCreateInvitation();
+  const config = useQuery({
+    queryKey: ["auth-config"],
+    queryFn: () => api.get<{ emailEnabled: boolean }>("/auth/config"),
+  });
+  const emailEnabled = config.data?.emailEnabled ?? false;
+  const [delivered, setDelivered] = useState(true);
 
   const handleSubmit = async (
     event: FormEvent<HTMLFormElement>
@@ -72,10 +80,17 @@ function UserManagementPage() {
 
       setAcceptUrl(invitation.acceptUrl ?? "");
 
+      setDelivered(invitation.emailSent || Boolean(invitation.acceptUrl));
       setSuccessMessage(
-        `Invitation created for ${invitation.email}. It expires on ${new Date(
-          invitation.expiresAt
-        ).toLocaleString()}.`
+        `${
+          invitation.emailSent
+            ? `Invitation emailed to ${invitation.email}.`
+            : `Invitation created for ${invitation.email}.`
+        } It expires on ${formatDateTime(invitation.expiresAt)}.${
+          !invitation.emailSent && !invitation.acceptUrl
+            ? " The email could not be delivered. Check the email settings, then invite them again."
+            : ""
+        }`
       );
 
       setEmail("");
@@ -200,10 +215,10 @@ function UserManagementPage() {
 
             {successMessage && (
               <div
-                className="users-alert users-alert-success"
+                className={`users-alert users-alert-${delivered ? "success" : "error"}`}
                 role="status"
               >
-                <strong>Invitation created</strong>
+                <strong>{delivered ? "Invitation created" : "Invitation not delivered"}</strong>
                 <span>{successMessage}</span>
                 {acceptUrl && (
                   <span style={{ overflowWrap: "anywhere" }}>
@@ -220,8 +235,10 @@ function UserManagementPage() {
                 disabled={invitationMutation.isPending}
               >
                 {invitationMutation.isPending
-                  ? "Creating invitation..."
-                  : "Create invitation"}
+                  ? "Sending..."
+                  : emailEnabled
+                    ? "Send invitation"
+                    : "Create invitation"}
               </Button>
             </div>
           </form>
@@ -260,8 +277,10 @@ function UserManagementPage() {
               </p>
               <p>
                 The invitee sets their password through the one-time
-                link. Email delivery is not configured, so share the
-                link privately.
+                link.{" "}
+                {emailEnabled
+                  ? "It is emailed to them automatically. Inviting the same address again sends a fresh link."
+                  : "Email delivery is not configured, so share the link privately."}
               </p>
             </div>
           </section>

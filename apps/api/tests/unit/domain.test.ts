@@ -28,6 +28,15 @@ describe("work-order lifecycle", () => {
     }
   });
 
+  it("keeps the technician's own steps from administrators", () => {
+    expect(canRolePerformWorkOrderTransition("ADMIN", "ASSIGNED", "ACCEPTED")).toBe(false);
+    expect(canRolePerformWorkOrderTransition("ADMIN", "ACCEPTED", "IN_PROGRESS")).toBe(false);
+    expect(canRolePerformWorkOrderTransition("ADMIN", "IN_PROGRESS", "ON_HOLD")).toBe(false);
+    expect(canRolePerformWorkOrderTransition("ADMIN", "IN_PROGRESS", "COMPLETED")).toBe(false);
+    expect(canRolePerformWorkOrderTransition("ADMIN", "ASSIGNED", "CANCELLED")).toBe(true);
+    expect(canRolePerformWorkOrderTransition("ADMIN", "SUBMITTED", "APPROVED")).toBe(true);
+  });
+
   it("separates technician and supervisor powers", () => {
     expect(canRolePerformWorkOrderTransition("TECHNICIAN", "SUBMITTED", "APPROVED")).toBe(false);
     expect(canRolePerformWorkOrderTransition("MANAGER", "SUBMITTED", "APPROVED")).toBe(true);

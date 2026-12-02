@@ -14,6 +14,7 @@ import * as attachments from "../controllers/attachments.controller.js";
 import * as extras from "../controllers/work-order-extras.controller.js";
 import {
   assignWorkOrderController,
+  removeWorkOrderAssignmentController,
   updateWorkOrderAssignmentController,
 } from "../controllers/work-order-assignments.controller.js";
 
@@ -71,6 +72,12 @@ workOrdersRouter.patch(
   "/:workOrderId/assignments/:assignmentId",
   dispatch,
   updateWorkOrderAssignmentController
+);
+
+workOrdersRouter.delete(
+  "/:workOrderId/assignments/:assignmentId",
+  dispatch,
+  removeWorkOrderAssignmentController
 );
 
 // Service reports (both URL forms) and reviews.

@@ -16,3 +16,8 @@ process.env.DATABASE_URL = testDatabaseUrl();
 process.env.NODE_ENV = "test";
 process.env.UPLOAD_DIR = path.resolve(process.cwd(), "node_modules/.tmp/uploads");
 process.env.STORAGE_DRIVER = "local";
+
+// Tests never use real email, push or routing services, whatever .env says.
+for (const name of ["SMTP_URL", "SMTP_HOST", "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "ROUTING_URL"]) {
+  process.env[name] = "";
+}

@@ -22,7 +22,44 @@ and production settings separate and load secrets from the platform's secret man
 - HTTPS and HSTS at the load balancer
 
 One-time invitation and reset links are **not** returned in production unless
-`EXPOSE_ONE_TIME_LINKS=true`. No email provider is integrated yet, so either set it or add one.
+`EXPOSE_ONE_TIME_LINKS=true`. Configure email so people receive them.
+
+## Integrations
+
+The API and the worker need the same variables.
+
+**Email.** Any SMTP provider: set `SMTP_URL`, or `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER` and
+`SMTP_PASSWORD`, plus `EMAIL_FROM` on a domain you have verified with the provider (SPF and DKIM).
+`WEB_ORIGIN` builds the links in the messages. Delivery is attempted once; administrators see a
+failure and can send again.
+
+**Web Push.** Generate one VAPID key pair per environment with
+`npm run vapid:generate -w @simplifield/api` and keep the private key secret. Changing keys means
+every device must turn push on again. Requires HTTPS (localhost is exempt). The worker needs
+outbound HTTPS to the browser vendors' push services. iOS only supports push for sites added to
+the Home Screen.
+
+**Road routing.** Point `ROUTING_URL` at an OSRM-compatible server. Do not rely on the public OSRM
+demo server in production. To host your own, download a region extract (`.osm.pbf`) from
+Geofabrik into `./osrm-data/region.osm.pbf`, then:
+
+```bash
+for step in "osrm-extract -p /opt/car.lua /data/region.osm.pbf"             "osrm-partition /data/region.osrm" "osrm-customize /data/region.osrm"; do
+  docker run --rm -v "$PWD/osrm-data:/data" ghcr.io/project-osrm/osrm-backend $step
+done
+docker compose --profile routing up -d osrm
+```
+
+Set `ROUTING_URL=http://localhost:5001` (`http://osrm:5000` for the containerised API). Routes
+over 25 stops, and any server error, fall back to straight-line estimates. Live traffic is not
+considered.
+
+**Google Maps.** Create a key with billing enabled and turn on the **Maps JavaScript API** (the
+route plan) and the **Maps Embed API** ("View map"). Restrict it to your web origin (HTTP referrer)
+and to those two APIs; anyone using the app can see it. Set `VITE_GOOGLE_MAPS_API_KEY` when the web
+app is built. Without a key the app uses Google's keyless embed address, which Google does not
+document or guarantee: the route plan then shows Google's own directions or one stop at a time,
+without numbered markers.
 
 ## Release steps
 

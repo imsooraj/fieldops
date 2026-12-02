@@ -4,41 +4,64 @@ export type NavigationIconName =
   | "dashboard"
   | "work-orders"
   | "dispatch"
-  | "users"
-  | "directory"
+  | "schedule"
+  | "review"
+  | "customers"
+  | "sites"
+  | "assets"
+  | "maintenance"
   | "checklist"
   | "inventory"
   | "chart"
+  | "users"
   | "settings";
+
+export type NavigationSection = "Work" | "Directory" | "Operations" | "Administration";
 
 export type NavigationItem = {
   label: string;
   path: string;
   icon: NavigationIconName;
+  section: NavigationSection;
   roles: UserRole[];
 };
 
 const OFFICE: UserRole[] = ["ADMIN", "DISPATCHER", "MANAGER"];
 const STAFF: UserRole[] = [...OFFICE, "TECHNICIAN"];
 
+export const NAVIGATION_SECTIONS: NavigationSection[] = [
+  "Work",
+  "Directory",
+  "Operations",
+  "Administration",
+];
+
+const item = (
+  section: NavigationSection,
+  label: string,
+  path: string,
+  icon: NavigationIconName,
+  roles: UserRole[]
+): NavigationItem => ({ section, label, path, icon, roles });
+
 // The single source for both the menu and the route guards.
 export const navigationItems: NavigationItem[] = [
-  { label: "Dashboard", path: "/app/dashboard", icon: "dashboard", roles: STAFF },
-  { label: "Your service", path: "/app/portal", icon: "dashboard", roles: ["CUSTOMER"] },
-  { label: "Work Orders", path: "/app/work-orders", icon: "work-orders", roles: STAFF },
-  { label: "Dispatch Board", path: "/app/dispatch", icon: "dispatch", roles: ["ADMIN", "DISPATCHER"] },
-  { label: "Schedule", path: "/app/schedule", icon: "dispatch", roles: STAFF },
-  { label: "Review Queue", path: "/app/reviews", icon: "checklist", roles: ["ADMIN", "MANAGER"] },
-  { label: "Customers", path: "/app/customers", icon: "directory", roles: OFFICE },
-  { label: "Sites", path: "/app/sites", icon: "directory", roles: OFFICE },
-  { label: "Assets", path: "/app/assets", icon: "directory", roles: OFFICE },
-  { label: "Maintenance", path: "/app/maintenance", icon: "dispatch", roles: OFFICE },
-  { label: "Checklists", path: "/app/inspections", icon: "checklist", roles: OFFICE },
-  { label: "Inventory", path: "/app/inventory", icon: "inventory", roles: STAFF },
-  { label: "Analytics", path: "/app/analytics", icon: "chart", roles: OFFICE },
-  { label: "User Management", path: "/app/admin/users", icon: "users", roles: ["ADMIN", "MANAGER"] },
-  { label: "Settings", path: "/app/admin/settings", icon: "settings", roles: ["ADMIN"] },
+  item("Work", "Dashboard", "/app/dashboard", "dashboard", STAFF),
+  item("Work", "Your service", "/app/portal", "dashboard", ["CUSTOMER"]),
+  item("Work", "Work Orders", "/app/work-orders", "work-orders", STAFF),
+  item("Work", "Dispatch Board", "/app/dispatch", "dispatch", ["ADMIN", "DISPATCHER"]),
+  item("Work", "Schedule", "/app/schedule", "schedule", STAFF),
+  item("Work", "Review Queue", "/app/reviews", "review", ["ADMIN", "MANAGER"]),
+  item("Directory", "Customers", "/app/customers", "customers", OFFICE),
+  item("Directory", "Sites", "/app/sites", "sites", OFFICE),
+  item("Directory", "Assets", "/app/assets", "assets", OFFICE),
+  item("Operations", "Maintenance", "/app/maintenance", "maintenance", OFFICE),
+  item("Operations", "Checklists", "/app/inspections", "checklist", OFFICE),
+  item("Operations", "Inventory", "/app/inventory", "inventory", STAFF),
+  item("Operations", "Analytics", "/app/analytics", "chart", OFFICE),
+  item("Administration", "User Management", "/app/admin/users", "users", ["ADMIN", "MANAGER"]),
+  item("Administration", "Settings", "/app/admin/settings", "settings", ["ADMIN"]),
 ];
 
 export const rolesFor = (path: string): UserRole[] =>
-  navigationItems.find((item) => item.path === path)?.roles ?? [];
+  navigationItems.find((entry) => entry.path === path)?.roles ?? [];

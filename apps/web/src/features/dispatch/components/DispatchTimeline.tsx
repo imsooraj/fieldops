@@ -41,6 +41,14 @@ type TimelineDropTargetProps = {
 
 const HOURS = Array.from({ length: 24 }, (_, index) => index);
 
+// On narrow screens most of the day is off-screen, so start the view at 07:00.
+const TECHNICIAN_COLUMN_PX = 190;
+const showWorkingHours = (element: HTMLDivElement | null) => {
+    if (element && element.scrollLeft === 0 && element.clientWidth < element.scrollWidth * 0.7) {
+        element.scrollLeft = ((element.scrollWidth - TECHNICIAN_COLUMN_PX) * 7) / 24;
+    }
+};
+
 function startOfDay(date: Date): Date {
     const result = new Date(date);
     result.setHours(0, 0, 0, 0);
@@ -506,7 +514,11 @@ function DispatchTimeline({
             )}
 
             {!isLoading && !isError && technicians.length > 0 && (
-                <div className="dispatch-timeline-scroll">
+                <div
+                    className="dispatch-timeline-scroll"
+                    key={view}
+                    ref={view === "DAY" ? showWorkingHours : undefined}
+                >
                     {view === "DAY" ? (
                         <div className="dispatch-day-timeline">
                             <div className="dispatch-day-axis">

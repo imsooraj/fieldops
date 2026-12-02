@@ -9,11 +9,24 @@
 | Idempotency records | When they expire (24 hours) |
 | Delivered outbox events | 7 days after processing |
 
+Push subscriptions are removed on sign-out, on password reset, and when the push service reports
+them expired.
+
 ## Kept until deliberately removed
 
 Work orders, assignments, inspections, reports, reviews, signatures, attachments, inventory
 ledger and audit logs are business records. The application does not delete them
 automatically. Evidence linked to a submitted report cannot be removed through the API.
+
+## Third parties
+
+When the integrations are configured:
+
+- the email provider receives addresses, names and one-time links;
+- browser vendors' push services carry notification text, encrypted for the receiving device;
+- the routing server receives site and technician-base coordinates;
+- Google Maps receives the coordinates or address of places shown on a map, including the
+  technician base and site locations on the route plan.
 
 ## Personal data
 

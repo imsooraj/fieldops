@@ -7,6 +7,7 @@ import { ROLES } from "../constants/roles.js";
 
 import {
   getTechnicianAvailabilityController,
+  getTechnicianDirectoryController,
 } from "../controllers/technician-availability.controller.js";
 
 const techniciansRouter = Router();
@@ -21,6 +22,12 @@ techniciansRouter.get(
     ROLES.MANAGER
   ),
   getTechnicianAvailabilityController
+);
+
+techniciansRouter.get(
+  "/directory",
+  authorizeRoles(ROLES.ADMIN, ROLES.DISPATCHER, ROLES.MANAGER),
+  getTechnicianDirectoryController
 );
 
 export default techniciansRouter;

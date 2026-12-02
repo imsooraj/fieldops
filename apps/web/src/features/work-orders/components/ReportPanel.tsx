@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import Button from "../../../components/ui/Button";
 import { Badge, Panel, QueryState } from "../../../components/ui/Page";
+import PdfPreviewButton from "../../../components/ui/PdfPreview";
 import { downloadFile } from "../../../lib/api-client";
 import { formatDateTime } from "../../../lib/format";
 import { idb, offlineSupported } from "../../../lib/offline/db";
@@ -155,9 +156,16 @@ function ReportPanel({ workOrder }: { workOrder: WorkOrderDetailDTO }) {
       title="Service reports and reviews"
       actions={
         reports.data?.length ? (
-          <Button variant="secondary" onClick={() => download.mutate()}>
-            Download PDF
-          </Button>
+          <>
+            <PdfPreviewButton
+              title="Service report preview"
+              path={`/work-orders/${workOrder.id}/report.pdf`}
+              fileName="service-report.pdf"
+            />
+            <Button variant="secondary" onClick={() => download.mutate()}>
+              Download PDF
+            </Button>
+          </>
         ) : null
       }
     >

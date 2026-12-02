@@ -121,7 +121,11 @@ function WorkOrdersPage() {
         </div>
       </Panel>
 
-      <Panel title={query.data ? `${query.data.pagination.totalRecords} work orders` : undefined}>
+      <Panel title={
+          query.data
+            ? `${query.data.pagination.totalRecords} work order${query.data.pagination.totalRecords === 1 ? "" : "s"}`
+            : undefined
+        }>
         <QueryState query={query}>
           <WorkOrdersTable workOrders={query.data?.data ?? []} />
           <Pagination

@@ -9,20 +9,6 @@ export type TechnicianDTO = {
   status: string;
 };
 
-type UsersResponse = {
-  success: boolean;
-  message: string;
-  data: TechnicianDTO[];
-  pagination: {
-    totalRecords: number;
-    currentPage: number;
-    pageSize: number;
-    totalPages: number;
-    hasNextPage: boolean;
-    hasPreviousPage: boolean;
-  };
-};
-
 type WorkOrdersResponse = {
   data: WorkOrderDTO[];
   pagination: {
@@ -109,25 +95,15 @@ const SCHEDULED_STATUSES = [
   "REWORK",
 ] as const;
 
-export async function getTechnicians(): Promise<TechnicianDTO[]> {
-  try {
-    const response = await apiRequest<UsersResponse>(
-      "/api/v1/users?role=TECHNICIAN&page=1&limit=100"
-    );
-
-    return response.data;
-  } catch (error) {
-    console.error("Failed to fetch technicians:", error);
-    throw error;
-  }
-}
-
 export async function getTechnicianAvailability(
   start: string,
-  end: string
+  end: string,
+  excludeWorkOrderId?: string
 ): Promise<TechnicianAvailabilityDTO[]> {
   try {
     const params = new URLSearchParams({ start, end });
+
+    if (excludeWorkOrderId) params.set("excludeWorkOrderId", excludeWorkOrderId);
 
     const response =
       await apiRequest<TechnicianAvailabilityResponse>(
@@ -210,6 +186,7 @@ export type UpdateWorkOrderAssignmentDTO = {
   technicianId?: string;
   scheduledStart?: string;
   scheduledEnd?: string;
+  expectedStatus?: "ASSIGNED";
 };
 
 export type UpdateAssignmentResponse = {
@@ -248,3 +225,12 @@ export async function updateWorkOrderAssignment(
   }
 }
 
+
+export async function removeWorkOrderAssignment(
+  workOrderId: string,
+  assignmentId: string
+): Promise<void> {
+  await apiRequest(`/api/v1/work-orders/${workOrderId}/assignments/${assignmentId}`, {
+    method: "DELETE",
+  });
+}

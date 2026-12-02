@@ -4,9 +4,9 @@ import { Link } from "react-router-dom";
 
 import Button from "../../../components/ui/Button";
 import FormDialog from "../../../components/ui/FormDialog";
-import { Badge, DataTable, PageHeader, Panel, QueryState } from "../../../components/ui/Page";
+import { DataTable, PageHeader, Panel, QueryState } from "../../../components/ui/Page";
 import { api } from "../../../lib/api-client";
-import { formatDate } from "../../../lib/format";
+import WarrantyDate from "../components/WarrantyDate";
 import { useApiMutation } from "../../../lib/useApiMutation";
 import { useCurrentUser } from "../../auth/hooks/useCurrentUser";
 import { directoryApi } from "../api/directory-api";
@@ -54,7 +54,9 @@ export function CustomersPage() {
         actions={canEdit && <Button onClick={() => setAdding(true)}>New customer</Button>}
       />
       <Panel>
-        <SearchBox value={search} onChange={setSearch} />
+        <div className="ui-toolbar">
+          <SearchBox value={search} onChange={setSearch} />
+        </div>
         <QueryState query={query}>
           <DataTable
             caption="Customers"
@@ -118,7 +120,9 @@ export function SitesPage() {
         actions={canEdit && <Button onClick={() => setAdding(true)}>New site</Button>}
       />
       <Panel>
-        <SearchBox value={search} onChange={setSearch} />
+        <div className="ui-toolbar">
+          <SearchBox value={search} onChange={setSearch} />
+        </div>
         <QueryState query={query}>
           <DataTable
             caption="Sites"
@@ -197,7 +201,9 @@ export function AssetsPage() {
       />
       <Panel>
         <div className="ui-toolbar">
+          <div className="ui-toolbar">
           <SearchBox value={search} onChange={setSearch} />
+        </div>
           <div className="ui-field">
             <label htmlFor="warranty">Warranty</label>
             <select id="warranty" value={warranty} onChange={(e) => setWarranty(e.target.value)}>
@@ -235,12 +241,7 @@ export function AssetsPage() {
               {
                 header: "Warranty",
                 cell: (a) => (
-                  <span>
-                    {formatDate(a.warrantyExpiresAt)}{" "}
-                    {a.warrantyExpiresAt && new Date(a.warrantyExpiresAt) < new Date() && (
-                      <Badge value="Expired" />
-                    )}
-                  </span>
+                  <WarrantyDate value={a.warrantyExpiresAt} />
                 ),
               },
             ]}

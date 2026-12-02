@@ -53,6 +53,8 @@ export const updateWorkOrderAssignmentSchema = z
       .optional(),
 
     ...scheduleFields,
+    // Refuse the change if the job has left this status in the meantime.
+    expectedStatus: z.literal("ASSIGNED").optional(),
   })
   .strict()
   .refine(

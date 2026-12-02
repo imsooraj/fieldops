@@ -16,7 +16,7 @@ async function runJob(name: string, job: () => Promise<unknown>): Promise<void> 
 }
 
 async function startWorker(): Promise<void> {
-  console.log("FieldOps background worker started");
+  console.log("SimpliField background worker started");
 
   let nextMonitoring = 0;
   let nextHousekeeping = 0;

@@ -18,12 +18,23 @@ export async function getTechnicianAvailability(
   organizationId: string,
   filters: TechnicianAvailabilityQuery
 ) {
+  const technicians = await loadTechnicianAvailability(organizationId, filters);
+
+  // Team and the full job list are only needed by the paged directory.
+  return technicians.map(({ team: _team, assignments: _assignments, ...technician }) => technician);
+}
+
+export async function loadTechnicianAvailability(
+  organizationId: string,
+  filters: TechnicianAvailabilityQuery & { technicianId?: string }
+) {
   try {
-    const { start, end } = filters;
+    const { start, end, excludeWorkOrderId, technicianId } = filters;
 
     const technicians = await prisma.user.findMany({
       where: {
         status: "ACTIVE",
+        ...(technicianId && { id: technicianId }),
         memberships: {
           some: {
             organizationId,
@@ -35,12 +46,17 @@ export async function getTechnicianAvailability(
         id: true,
         name: true,
         email: true,
+        memberships: {
+          where: { organizationId },
+          select: { team: { select: { id: true, name: true } } },
+        },
         technicianProfile: {
           select: { skills: true, workDays: true, dayStart: true, dayEnd: true, isAvailable: true },
         },
         assignments: {
           where: {
             unassignedAt: null,
+            ...(excludeWorkOrderId && { workOrderId: { not: excludeWorkOrderId } }),
             status: {
               in: [...ACTIVE_ASSIGNMENT_STATUSES],
             },
@@ -134,6 +150,16 @@ export async function getTechnicianAvailability(
           unscheduledAssignments:
             unscheduledAssignments.length,
         },
+
+        team: technician.memberships[0]?.team ?? null,
+        assignments: assignments.map((assignment) => ({
+          assignmentId: assignment.id,
+          workOrderId: assignment.workOrder.id,
+          workOrderTitle: assignment.workOrder.title,
+          status: assignment.workOrder.status,
+          scheduledStart: assignment.scheduledStart,
+          scheduledEnd: assignment.scheduledEnd,
+        })),
 
         currentJob: currentJob
           ? {

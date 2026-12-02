@@ -5,6 +5,7 @@ import { z } from "zod";
 import Button from "../../../components/ui/Button";
 import FormDialog from "../../../components/ui/FormDialog";
 import { Badge, DataTable, PageHeader, Panel, QueryState } from "../../../components/ui/Page";
+import PdfPreviewButton from "../../../components/ui/PdfPreview";
 import { api, downloadFile } from "../../../lib/api-client";
 import { formatDate } from "../../../lib/format";
 import { choose, required } from "../../../lib/form-schemas";
@@ -68,9 +69,17 @@ function PortalPage() {
                 header: "Report",
                 cell: (w) =>
                   w.status === "APPROVED" || w.status === "CLOSED" ? (
-                    <button type="button" className="ui-link" onClick={() => download.mutate(w.id)}>
-                      Download PDF
-                    </button>
+                    <span className="ui-actions">
+                      <PdfPreviewButton
+                        className="ui-link"
+                        title={`Service report: ${w.title}`}
+                        path={`/work-orders/${w.id}/report.pdf`}
+                        fileName="service-report.pdf"
+                      />
+                      <button type="button" className="ui-link" onClick={() => download.mutate(w.id)}>
+                        Download PDF
+                      </button>
+                    </span>
                   ) : (
                     "—"
                   ),
